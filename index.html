@@ -801,6 +801,10 @@
 
           <div class="soft-box stack-sm">
             <label class="row fs-sm" style="cursor:pointer;">
+              <input id="optAutoHomeMon" type="checkbox">
+              <span><strong class="t-ink">Auto-email home team captains every Monday morning</strong> <span class="fs-xs t-mute">(sends each captain their 1-tap link to confirm home tea numbers &amp; dietary notes)</span></span>
+            </label>
+            <label class="row fs-sm" style="cursor:pointer;">
               <input id="optAutoClub" type="checkbox">
               <span><strong class="t-ink">Auto-email club every Thursday at 18:00</strong></span>
             </label>
@@ -820,6 +824,7 @@
 
           <div class="row">
             <button id="saveSettingsBtn" type="button" class="btn-soft">Save Settings</button>
+            <button id="sendHomeCapsNowBtn" type="button" class="btn-soft">Email Home Captains Now</button>
             <button id="sendClubNowBtn" type="button" class="btn-claret">Send Club Teas Email Now</button>
             <button id="adminLockDayBtn" type="button" class="btn-soft">Lock Matchday</button>
           </div>
@@ -1093,9 +1098,11 @@
           <div class="soft-box stack-xs">
             <div class="label">Home Captain RSVP Link</div>
             <p class="fs-xs t-mute">Zero-login link for the SHC captain to confirm home numbers &amp; email the opposition.</p>
+            <div id="mHomeReqStatus" class="hidden fs-xs t-claret fw-600"></div>
             <div class="row" style="margin-top:4px;">
               <button id="mCopyHomeLinkBtn" type="button" class="btn-soft">Copy Link</button>
               <button id="mCopyHomeWaBtn" type="button" class="btn-claret" style="padding:7px 14px;font-size:12.5px;">Copy WhatsApp Message</button>
+              <button id="mEmailHomeCapBtn" type="button" class="btn-soft hidden">Email Captain</button>
             </div>
           </div>
           <div class="soft-box stack-xs">
@@ -1518,6 +1525,7 @@
         if (out.inviteSentAt !== undefined) out.inviteSentAt = normalizeStampStr(out.inviteSentAt);
         if (out.reminderSentAt !== undefined) out.reminderSentAt = normalizeStampStr(out.reminderSentAt);
         if (out.clubEmailSentAt !== undefined) out.clubEmailSentAt = normalizeStampStr(out.clubEmailSentAt);
+        if (out.homeRequestSentAt !== undefined) out.homeRequestSentAt = normalizeStampStr(out.homeRequestSentAt);
         return out;
       }
 
@@ -2233,6 +2241,7 @@
         var cIn = document.getElementById("coordEmailInput");
         if (document.activeElement !== cIn) cIn.value = s.COORDINATOR_EMAIL || "";
 
+        document.getElementById("optAutoHomeMon").checked = !!s.AUTO_EMAIL_HOME_CAPTAINS_MON;
         document.getElementById("optAutoClub").checked = !!s.AUTO_SEND_CLUB_THU;
         document.getElementById("optLockAfter").checked = !!s.LOCK_AFTER_CLUB_EMAIL;
         document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
@@ -2395,6 +2404,19 @@
         document.getElementById("mUmpShcBtn").classList.toggle("active", d.umpSource === "shc");
         document.getElementById("mUmpScBtn").classList.toggle("active", d.umpSource === "sc");
         document.getElementById("mUmpNames").value = d.umpires;
+
+        // Links pane
+        var reqStatus = document.getElementById("mHomeReqStatus");
+        if (fx.homeRequestSentAt) {
+          reqStatus.textContent = "Captain emailed · " + fx.homeRequestSentAt;
+          reqStatus.classList.remove("hidden");
+        } else {
+          reqStatus.textContent = "";
+          reqStatus.classList.add("hidden");
+        }
+        var emailCapBtn = document.getElementById("mEmailHomeCapBtn");
+        emailCapBtn.classList.toggle("hidden", !(fx.hasCaptainEmail && !fx.locked));
+        emailCapBtn.textContent = fx.homeRequestSentAt ? "Resend Email" : "Email Captain";
       }
 
       function renderOppPreview(fx) {
@@ -2585,6 +2607,7 @@
           state.adminSettings = state.adminSettings || {
             CLUB_TEAS_EMAIL: "",
             COORDINATOR_EMAIL: "hello@dave-hillier.co.uk",
+            AUTO_EMAIL_HOME_CAPTAINS_MON: true,
             AUTO_SEND_CLUB_THU: true,
             AUTO_NUDGE_WED: true,
             AUTO_TIDWORTH_THU: true,
@@ -2721,6 +2744,7 @@
       // Admin settings controls
       document.getElementById("clubEmailInput").addEventListener("input", function (e) { if (state.adminSettings) { state.adminSettings.CLUB_TEAS_EMAIL = e.target.value; renderClubEmail(); renderSaturday(); } });
       document.getElementById("coordEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.COORDINATOR_EMAIL = e.target.value; });
+      document.getElementById("optAutoHomeMon").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_EMAIL_HOME_CAPTAINS_MON = e.target.checked; });
       document.getElementById("optAutoClub").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_SEND_CLUB_THU = e.target.checked; });
       document.getElementById("optLockAfter").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.LOCK_AFTER_CLUB_EMAIL = e.target.checked; });
       document.getElementById("optAutoNudge").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_WED = e.target.checked; });
@@ -2819,6 +2843,23 @@
           .catch(function () {
             btn.disabled = false; btn.textContent = "Save Invite Template";
             toast("Network error");
+          });
+      });
+
+      document.getElementById("sendHomeCapsNowBtn").addEventListener("click", function () {
+        if (!state.adminUnlocked || !state.adminSettings) { toast("Unlock Admin Settings first"); return; }
+        if (state.demoMode) { toast("Would email unconfirmed home captains for " + formatShortDate(state.selectedDate) + " (preview)"); return; }
+        var btn = this; btn.disabled = true; btn.textContent = "Sending…";
+        apiPost({ action: "sendHomeCaptainRequests", adminPin: state.adminPin, matchdayDate: state.selectedDate })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Email Home Captains Now";
+            if (!res.ok) { toast(res.error || "Could not send emails"); return; }
+            applyDashboard(res);
+            toast(res.message || "Home captain emails sent");
+          })
+          .catch(function (err) {
+            btn.disabled = false; btn.textContent = "Email Home Captains Now";
+            toast(err.message || "Network error");
           });
       });
 
@@ -3038,6 +3079,37 @@
       document.getElementById("mCopyHomeWaBtn").addEventListener("click", function () {
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
         if (fx) copyText(buildInviteWa(fx, "home"), "Home WhatsApp message");
+      });
+      document.getElementById("mEmailHomeCapBtn").addEventListener("click", function () {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (!fx) return;
+        if (state.demoMode) {
+          toast("Would email home teas link to the assigned " + fx.homeTeam + " captain (preview)");
+          return;
+        }
+        var btn = this;
+        var prevLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = "Sending…";
+        apiPost({
+          action: "sendSingleHomeCaptainRequest",
+          pin: state.pin,
+          adminPin: state.adminUnlocked ? state.adminPin : "",
+          fixtureId: state.modalFixtureId
+        })
+          .then(function (res) {
+            btn.disabled = false;
+            btn.textContent = prevLabel;
+            if (!res.ok) { toast(res.error || "Could not send email"); return; }
+            applyDashboard(res);
+            renderModal();
+            toast(res.message || "Home teas link emailed");
+          })
+          .catch(function (err) {
+            btn.disabled = false;
+            btn.textContent = prevLabel;
+            toast(err.message || "Network error");
+          });
       });
       document.getElementById("mCopyAwayLinkBtn").addEventListener("click", function () {
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });

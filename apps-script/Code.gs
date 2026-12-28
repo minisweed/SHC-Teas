@@ -1,0 +1,1413 @@
+/**
+ * Salisbury Hockey Club — Matchday Teas & Umpires (Google Apps Script Backend)
+ *
+ * Lives privately inside Dave Hillier's Google Sheet in Google Drive.
+ * Powers https://teas.dave-hillier.co.uk with:
+ *   - Coordinator PIN-gated dashboard & management API
+ *   - Single-fixture zero-login Captain RSVP links (Home & Away)
+ *   - Opposition invite emails (Skew Bridge or Tidworth Oval auto-details)
+ *   - Automated weekly triggers:
+ *       Mon 08:00 — syncFixturesFromStats (from hockey.dave-hillier.co.uk/data/stats.json)
+ *       Wed 17:00 — sendWednesdayNudges (unconfirmed home captains + 1 polite away reminder)
+ *       Thu 09:00 — sendThursdayTidworthGuides (info-only guide to Tidworth home captains)
+ *       Thu 18:00 — sendThursdayClubTeasEmail (Skew Bridge vs Tidworth split to club email)
+ *
+ * IMPORTANT: Never commit real PINs, emails, or Sheet data into GitHub.
+ * Change COORDINATOR_PIN under: Project Settings -> Script Properties.
+ */
+
+var SHEET_SETTINGS = "Settings";
+var SHEET_FIXTURES = "Fixtures";
+var SHEET_CONTACTS = "Contacts";
+var SHEET_AUDIT = "AuditLog";
+
+var FIXTURE_HEADERS = [
+  "fixtureId", "matchdayDate", "matchdayLabel", "time", "section",
+  "homeTeam", "awayTeam", "isDerby", "division", "venue", "venueLabel", "teasMode",
+  "homePlayers", "includeUmpires", "homeVeg", "homeVegan", "homeGf", "homeDf", "homeNotes", "homeConfirmed",
+  "awayPlayers", "awayVeg", "awayVegan", "awayGf", "awayDf", "awayNotes", "awayConfirmed",
+  "awayEmail", "inviteSentAt", "inviteCount", "autoRemind", "reminderSentAt",
+  "umpSource", "umpires", "keyHolder",
+  "homeToken", "awayToken", "locked", "clubEmailSentAt", "updatedAt"
+];
+
+var CONTACT_HEADERS = ["type", "teamName", "email", "updatedAt"];
+var AUDIT_HEADERS = ["timestamp", "actor", "action", "detail"];
+
+var DEFAULT_SETTINGS = [
+  ["CLUB_TEAS_EMAIL", ""],
+  ["AUTO_SEND_CLUB_THU", "TRUE"],
+  ["AUTO_NUDGE_WED", "TRUE"],
+  ["AUTO_TIDWORTH_THU", "TRUE"],
+  ["LOCK_AFTER_CLUB_EMAIL", "TRUE"],
+  ["COORDINATOR_EMAIL", "hello@dave-hillier.co.uk"],
+  ["SITE_URL", "https://teas.dave-hillier.co.uk"],
+  ["STATS_URL", "https://hockey.dave-hillier.co.uk/data/stats.json"]
+];
+
+var SC_NEUTRAL_TEAMS = {
+  "Ladies 1s": true,
+  "Ladies 2s": true,
+  "Men\u2019s 1s": true
+};
+
+var MAX_INVITES_PER_FIXTURE = 3;
+
+/* -------------------------------------------------------------------------- */
+/* One-time setup & weekly trigger installation                               */
+/* -------------------------------------------------------------------------- */
+
+function initialSetup() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  ensureSheet_(ss, SHEET_SETTINGS, ["key", "value"]);
+  ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
+  ensureSheet_(ss, SHEET_AUDIT, AUDIT_HEADERS);
+
+  // Seed missing settings without overwriting values the user has edited
+  var settingsSheet = ss.getSheetByName(SHEET_SETTINGS);
+  var existingKeys = {};
+  var sRows = settingsSheet.getDataRange().getValues();
+  for (var i = 1; i < sRows.length; i++) {
+    existingKeys[String(sRows[i][0] || "").trim()] = true;
+  }
+  DEFAULT_SETTINGS.forEach(function (pair) {
+    if (!existingKeys[pair[0]]) {
+      settingsSheet.appendRow([pair[0], safeCell_(pair[1])]);
+    }
+  });
+
+  // Initialize default PIN in Script Properties only if unset
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty("COORDINATOR_PIN")) {
+    props.setProperty("COORDINATOR_PIN", "SHC2027");
+    Logger.log("Default COORDINATOR_PIN set to SHC2027. Change it immediately in Project Settings -> Script Properties.");
+  }
+
+  installWeeklyTriggers_();
+  syncFixturesFromStats();
+  logAudit_("system", "initialSetup", "Sheets created and weekly triggers installed");
+}
+
+function installWeeklyTriggers_() {
+  var managed = {
+    "syncFixturesFromStats": true,
+    "sendWednesdayNudges": true,
+    "sendThursdayTidworthGuides": true,
+    "sendThursdayClubTeasEmail": true
+  };
+
+  ScriptApp.getProjectTriggers().forEach(function (t) {
+    if (managed[t.getHandlerFunction()]) {
+      ScriptApp.deleteTrigger(t);
+    }
+  });
+
+  var tz = "Europe/London";
+  ScriptApp.newTrigger("syncFixturesFromStats")
+    .timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).inTimezone(tz).create();
+  ScriptApp.newTrigger("sendWednesdayNudges")
+    .timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(17).inTimezone(tz).create();
+  ScriptApp.newTrigger("sendThursdayTidworthGuides")
+    .timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(9).inTimezone(tz).create();
+  ScriptApp.newTrigger("sendThursdayClubTeasEmail")
+    .timeBased().onWeekDay(ScriptApp.WeekDay.THURSDAY).atHour(18).inTimezone(tz).create();
+}
+
+function ensureSheet_(ss, name, headers) {
+  var sheet = ss.getSheetByName(name);
+  if (!sheet) {
+    sheet = ss.insertSheet(name);
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+    sheet.setFrozenRows(1);
+  }
+  return sheet;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Security, validation & formatting helpers                                  */
+/* -------------------------------------------------------------------------- */
+
+function jsonResponse_(obj) {
+  return ContentService
+    .createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function safeEqual_(a, b) {
+  var sa = String(a == null ? "" : a);
+  var sb = String(b == null ? "" : b);
+  var len = Math.max(sa.length, sb.length);
+  var diff = sa.length ^ sb.length;
+  for (var i = 0; i < len; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0 && sa.length > 0;
+}
+
+function isValidPin_(pin) {
+  var stored = PropertiesService.getScriptProperties().getProperty("COORDINATOR_PIN") || "";
+  if (!stored) return false;
+  return safeEqual_(String(pin || "").trim(), stored.trim());
+}
+
+function safeCell_(val) {
+  if (typeof val === "boolean" || typeof val === "number") return val;
+  var s = String(val == null ? "" : val);
+  if (/^[=+\-@\t\r]/.test(s)) {
+    return "'" + s;
+  }
+  return s;
+}
+
+function escapeHtml_(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function clampInt_(val, min, max, fallback) {
+  var n = Number(val);
+  if (!isFinite(n)) return fallback;
+  n = Math.round(n);
+  if (n < min) return min;
+  if (n > max) return max;
+  return n;
+}
+
+function cleanStr_(val, maxLen) {
+  var s = String(val == null ? "" : val).trim();
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function isValidEmail_(email) {
+  var s = String(email || "").trim();
+  return s.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
+function toBool_(val) {
+  if (typeof val === "boolean") return val;
+  var s = String(val == null ? "" : val).trim().toUpperCase();
+  return s === "TRUE" || s === "YES" || s === "1";
+}
+
+function generateToken_() {
+  var raw = Utilities.getUuid().replace(/-/g, "") + Utilities.getUuid().replace(/-/g, "");
+  return raw.slice(0, 32).toLowerCase();
+}
+
+function formatIsoNow_() {
+  return new Date().toISOString();
+}
+
+function formatShortUkTimestamp_(dateObj) {
+  var d = dateObj || new Date();
+  return Utilities.formatDate(d, "Europe/London", "EEE HH:mm");
+}
+
+function formatMatchdayLabel_(isoDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ""))) return String(isoDate || "");
+  var parts = isoDate.split("-");
+  var d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0));
+  var dayNum = Number(parts[2]);
+  var suffix = (dayNum >= 11 && dayNum <= 13) ? "th"
+    : (dayNum % 10 === 1 ? "st" : dayNum % 10 === 2 ? "nd" : dayNum % 10 === 3 ? "rd" : "th");
+  var weekday = Utilities.formatDate(d, "UTC", "EEEE");
+  var monthYear = Utilities.formatDate(d, "UTC", "MMMM yyyy");
+  return weekday + " " + dayNum + suffix + " " + monthYear;
+}
+
+function formatShortDate_(isoDate) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(isoDate || ""))) return String(isoDate || "");
+  var parts = isoDate.split("-");
+  var d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0));
+  return Utilities.formatDate(d, "UTC", "EEE d MMM");
+}
+
+/**
+ * Enforce SHC club naming rules:
+ *   - Ladies with NO apostrophe ("Ladies 1s"–"Ladies 6s")
+ *   - Men’s with apostrophe ("Men’s 1s"–"Men’s 4s", "Striders", "Strollers")
+ */
+function formatShcTeam(rawName, section) {
+  var name = cleanStr_(rawName, 80);
+  if (!name) return "";
+  var lower = name.toLowerCase();
+  if (lower.indexOf("stroller") !== -1) return "Strollers";
+  if (lower.indexOf("strider") !== -1) return "Striders";
+
+  var m = name.match(/^Salisbury\s+(\d+)\b/i);
+  if (m) {
+    if (section === "women") {
+      return "Ladies " + m[1] + "s";
+    }
+    return "Men\u2019s " + m[1] + "s";
+  }
+  return name;
+}
+
+function homeTotal_(fx) {
+  if (fx.teasMode === "no") return 0;
+  return clampInt_(fx.homePlayers, 0, 30, 0) + (fx.includeUmpires ? 2 : 0);
+}
+
+function awayTotal_(fx) {
+  if (fx.teasMode === "no") return 0;
+  return clampInt_(fx.awayPlayers, 0, 30, 0);
+}
+
+function combinedDiet_(fx) {
+  var notes = [fx.homeNotes, fx.awayNotes]
+    .map(function (s) { return String(s || "").trim(); })
+    .filter(Boolean)
+    .join("; ");
+  return {
+    veg: clampInt_(fx.homeVeg, 0, 30, 0) + clampInt_(fx.awayVeg, 0, 30, 0),
+    vegan: clampInt_(fx.homeVegan, 0, 30, 0) + clampInt_(fx.awayVegan, 0, 30, 0),
+    gf: clampInt_(fx.homeGf, 0, 30, 0) + clampInt_(fx.awayGf, 0, 30, 0),
+    df: clampInt_(fx.homeDf, 0, 30, 0) + clampInt_(fx.awayDf, 0, 30, 0),
+    notes: notes
+  };
+}
+
+function dietShortText_(d) {
+  var parts = [];
+  if (d.veg) parts.push(d.veg + " Veg");
+  if (d.vegan) parts.push(d.vegan + " Vegan");
+  if (d.gf) parts.push(d.gf + " GF");
+  if (d.df) parts.push(d.df + " DF");
+  if (d.notes) parts.push(d.notes);
+  return parts.length ? parts.join(", ") : "Standard";
+}
+
+/* -------------------------------------------------------------------------- */
+/* Sheet read / write helpers                                                 */
+/* -------------------------------------------------------------------------- */
+
+function getSettings_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_SETTINGS, ["key", "value"]);
+  var rows = sheet.getDataRange().getValues();
+  var out = {};
+  DEFAULT_SETTINGS.forEach(function (pair) { out[pair[0]] = pair[1]; });
+  for (var i = 1; i < rows.length; i++) {
+    var k = String(rows[i][0] || "").trim();
+    if (k) out[k] = String(rows[i][1] == null ? "" : rows[i][1]).trim();
+  }
+  return out;
+}
+
+function saveSettingsMap_(updates) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_SETTINGS, ["key", "value"]);
+  var rows = sheet.getDataRange().getValues();
+  var rowIndexByKey = {};
+  for (var i = 1; i < rows.length; i++) {
+    var k = String(rows[i][0] || "").trim();
+    if (k) rowIndexByKey[k] = i + 1;
+  }
+  Object.keys(updates).forEach(function (key) {
+    var val = safeCell_(updates[key]);
+    if (rowIndexByKey[key]) {
+      sheet.getRange(rowIndexByKey[key], 2).setValue(val);
+    } else {
+      sheet.appendRow([key, val]);
+    }
+  });
+}
+
+function rowToFixture_(row) {
+  var obj = {};
+  FIXTURE_HEADERS.forEach(function (h, i) { obj[h] = row[i]; });
+  return {
+    fixtureId: String(obj.fixtureId || ""),
+    matchdayDate: String(obj.matchdayDate || ""),
+    matchdayLabel: String(obj.matchdayLabel || formatMatchdayLabel_(obj.matchdayDate)),
+    time: String(obj.time || "TBC"),
+    section: obj.section === "women" ? "women" : "men",
+    homeTeam: String(obj.homeTeam || ""),
+    awayTeam: String(obj.awayTeam || ""),
+    isDerby: toBool_(obj.isDerby),
+    division: String(obj.division || ""),
+    venue: String(obj.venue || "skew_bridge"),
+    venueLabel: String(obj.venueLabel || "Skew Bridge"),
+    teasMode: String(obj.teasMode || "yes"),
+    homePlayers: clampInt_(obj.homePlayers, 0, 30, 12),
+    includeUmpires: toBool_(obj.includeUmpires),
+    homeVeg: clampInt_(obj.homeVeg, 0, 30, 0),
+    homeVegan: clampInt_(obj.homeVegan, 0, 30, 0),
+    homeGf: clampInt_(obj.homeGf, 0, 30, 0),
+    homeDf: clampInt_(obj.homeDf, 0, 30, 0),
+    homeNotes: String(obj.homeNotes || ""),
+    homeConfirmed: toBool_(obj.homeConfirmed),
+    awayPlayers: clampInt_(obj.awayPlayers, 0, 30, 0),
+    awayVeg: clampInt_(obj.awayVeg, 0, 30, 0),
+    awayVegan: clampInt_(obj.awayVegan, 0, 30, 0),
+    awayGf: clampInt_(obj.awayGf, 0, 30, 0),
+    awayDf: clampInt_(obj.awayDf, 0, 30, 0),
+    awayNotes: String(obj.awayNotes || ""),
+    awayConfirmed: toBool_(obj.awayConfirmed),
+    awayEmail: String(obj.awayEmail || ""),
+    inviteSentAt: String(obj.inviteSentAt || ""),
+    inviteCount: clampInt_(obj.inviteCount, 0, 99, 0),
+    autoRemind: toBool_(obj.autoRemind),
+    reminderSentAt: String(obj.reminderSentAt || ""),
+    umpSource: obj.umpSource === "sc" ? "sc" : "shc",
+    umpires: String(obj.umpires || "TBC"),
+    keyHolder: String(obj.keyHolder || ""),
+    homeToken: String(obj.homeToken || ""),
+    awayToken: String(obj.awayToken || ""),
+    locked: toBool_(obj.locked),
+    clubEmailSentAt: String(obj.clubEmailSentAt || ""),
+    updatedAt: String(obj.updatedAt || "")
+  };
+}
+
+function fixtureToRow_(fx) {
+  return FIXTURE_HEADERS.map(function (h) {
+    return safeCell_(fx[h]);
+  });
+}
+
+function readAllFixtures_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  var out = [];
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || "").trim()) {
+      out.push({ rowIndex: i + 1, fixture: rowToFixture_(rows[i]) });
+    }
+  }
+  return out;
+}
+
+function findFixtureById_(fixtureId) {
+  var target = String(fixtureId || "").trim();
+  var all = readAllFixtures_();
+  for (var i = 0; i < all.length; i++) {
+    if (all[i].fixture.fixtureId === target) return all[i];
+  }
+  return null;
+}
+
+function findFixtureByToken_(token) {
+  var target = String(token || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}$/.test(target)) return null;
+  var all = readAllFixtures_();
+  for (var i = 0; i < all.length; i++) {
+    var fx = all[i].fixture;
+    if (fx.homeToken && safeEqual_(fx.homeToken.toLowerCase(), target)) {
+      return { rowIndex: all[i].rowIndex, fixture: fx, side: "home" };
+    }
+    if (fx.awayToken && safeEqual_(fx.awayToken.toLowerCase(), target)) {
+      return { rowIndex: all[i].rowIndex, fixture: fx, side: "away" };
+    }
+  }
+  return null;
+}
+
+function updateFixtureRow_(rowIndex, fx) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  fx.updatedAt = formatIsoNow_();
+  sheet.getRange(rowIndex, 1, 1, FIXTURE_HEADERS.length).setValues([fixtureToRow_(fx)]);
+}
+
+function readContacts_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  var out = [];
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][1] || "").trim() && String(rows[i][2] || "").trim()) {
+      out.push({
+        type: String(rows[i][0] || "opposition"),
+        teamName: String(rows[i][1] || ""),
+        email: String(rows[i][2] || ""),
+        updatedAt: String(rows[i][3] || "")
+      });
+    }
+  }
+  return out;
+}
+
+function upsertContact_(type, teamName, email) {
+  var cleanType = type === "home_captain" ? "home_captain" : "opposition";
+  var cleanTeam = cleanStr_(teamName, 80);
+  var cleanEmail = cleanStr_(email, 120).toLowerCase();
+  if (!cleanTeam || !isValidEmail_(cleanEmail)) return;
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || "") === cleanType &&
+        String(rows[i][1] || "").toLowerCase() === cleanTeam.toLowerCase()) {
+      sheet.getRange(i + 1, 3, 1, 2).setValues([[safeCell_(cleanEmail), formatIsoNow_()]]);
+      return;
+    }
+  }
+  sheet.appendRow([cleanType, safeCell_(cleanTeam), safeCell_(cleanEmail), formatIsoNow_()]);
+}
+
+function logAudit_(actor, action, detail) {
+  try {
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ensureSheet_(ss, SHEET_AUDIT, AUDIT_HEADERS);
+    sheet.appendRow([formatIsoNow_(), safeCell_(cleanStr_(actor, 60)), safeCell_(cleanStr_(action, 60)), safeCell_(cleanStr_(detail, 300))]);
+  } catch (err) {
+    Logger.log("Audit log failed: " + err);
+  }
+}
+
+function buildDashboardPayload_() {
+  var all = readAllFixtures_().map(function (r) { return r.fixture; });
+  all.sort(function (a, b) {
+    var cmp = a.matchdayDate.localeCompare(b.matchdayDate);
+    if (cmp !== 0) return cmp;
+    return a.time.localeCompare(b.time);
+  });
+  var settings = getSettings_();
+  return {
+    ok: true,
+    fixtures: all,
+    settings: {
+      CLUB_TEAS_EMAIL: settings.CLUB_TEAS_EMAIL || "",
+      AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
+      AUTO_NUDGE_WED: toBool_(settings.AUTO_NUDGE_WED),
+      AUTO_TIDWORTH_THU: toBool_(settings.AUTO_TIDWORTH_THU),
+      LOCK_AFTER_CLUB_EMAIL: toBool_(settings.LOCK_AFTER_CLUB_EMAIL),
+      COORDINATOR_EMAIL: settings.COORDINATOR_EMAIL || "",
+      SITE_URL: settings.SITE_URL || "https://teas.dave-hillier.co.uk"
+    },
+    contacts: readContacts_()
+  };
+}
+
+/**
+ * Safe single-fixture payload for public #rsvp=<token> links.
+ * NEVER exposes other fixtures, umpires, club email, or the opposite side's token.
+ */
+function buildRsvpPayload_(match) {
+  var fx = match.fixture;
+  var side = match.side;
+  var isHome = side === "home";
+  var out = {
+    side: side,
+    fixtureId: fx.fixtureId,
+    matchdayDate: fx.matchdayDate,
+    matchdayLabel: fx.matchdayLabel,
+    time: fx.time,
+    section: fx.section,
+    homeTeam: fx.homeTeam,
+    awayTeam: fx.awayTeam,
+    isDerby: fx.isDerby,
+    venue: fx.venue,
+    venueLabel: fx.venueLabel,
+    teasMode: fx.teasMode,
+    locked: fx.locked,
+    players: isHome ? fx.homePlayers : (fx.awayPlayers || 12),
+    includeUmpires: isHome ? fx.includeUmpires : false,
+    diet: {
+      veg: isHome ? fx.homeVeg : fx.awayVeg,
+      vegan: isHome ? fx.homeVegan : fx.awayVegan,
+      gf: isHome ? fx.homeGf : fx.awayGf,
+      df: isHome ? fx.homeDf : fx.awayDf,
+      notes: isHome ? fx.homeNotes : fx.awayNotes
+    },
+    confirmed: isHome ? fx.homeConfirmed : fx.awayConfirmed
+  };
+  if (isHome) {
+    out.keyHolder = fx.venue === "tidworth" ? fx.keyHolder : "";
+    out.awayEmail = fx.awayEmail;
+    out.awayInviteSentAt = fx.inviteSentAt;
+    out.awayConfirmed = fx.awayConfirmed;
+  }
+  return out;
+}
+
+/* -------------------------------------------------------------------------- */
+/* HTTP Web App Endpoints (doGet / doPost)                                    */
+/* -------------------------------------------------------------------------- */
+
+function doGet(e) {
+  var params = (e && e.parameter) ? e.parameter : {};
+  var action = String(params.action || "ping").trim();
+
+  if (action === "ping") {
+    return jsonResponse_({ ok: true, service: "SHC-Teas" });
+  }
+
+  if (action === "rsvp") {
+    var token = String(params.token || "").trim();
+    var match = findFixtureByToken_(token);
+    if (!match) {
+      return jsonResponse_({ ok: false, error: "Invalid or expired RSVP link." });
+    }
+    return jsonResponse_({ ok: true, rsvp: buildRsvpPayload_(match) });
+  }
+
+  return jsonResponse_({ ok: false, error: "Unknown action." });
+}
+
+function doPost(e) {
+  var body;
+  try {
+    var raw = (e && e.postData && e.postData.contents) ? e.postData.contents : "{}";
+    body = JSON.parse(raw);
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: "Invalid JSON request." });
+  }
+
+  var action = String(body.action || "").trim();
+
+  // Read-only dashboard request does not need a write lock
+  if (action === "dashboard") {
+    if (!isValidPin_(body.pin)) {
+      return jsonResponse_({ ok: false, error: "Incorrect PIN." });
+    }
+    return jsonResponse_(buildDashboardPayload_());
+  }
+
+  var lock = LockService.getScriptLock();
+  try {
+    lock.waitLock(10000);
+  } catch (lockErr) {
+    return jsonResponse_({ ok: false, error: "Busy updating — please try again in a second." });
+  }
+
+  try {
+    if (action === "submitRsvp") {
+      return jsonResponse_(handleSubmitRsvp_(body));
+    }
+
+    if (action === "sendOppositionEmail") {
+      return jsonResponse_(handleSendOppositionEmail_(body));
+    }
+
+    // All remaining actions require Coordinator PIN
+    if (!isValidPin_(body.pin)) {
+      return jsonResponse_({ ok: false, error: "Incorrect PIN." });
+    }
+
+    if (action === "syncGms") {
+      var stats = syncFixturesFromStats();
+      var payload = buildDashboardPayload_();
+      payload.sync = stats;
+      return jsonResponse_(payload);
+    }
+
+    if (action === "saveFixture") {
+      return jsonResponse_(handleSaveFixture_(body.fixture || {}));
+    }
+
+    if (action === "deleteFixture") {
+      return jsonResponse_(handleDeleteFixture_(body.fixtureId));
+    }
+
+    if (action === "toggleLock") {
+      return jsonResponse_(handleToggleLock_(body.matchdayDate, toBool_(body.locked)));
+    }
+
+    if (action === "saveSettings") {
+      return jsonResponse_(handleSaveSettings_(body.settings || {}));
+    }
+
+    if (action === "sendClubEmail") {
+      return jsonResponse_(handleSendClubEmail_(body.matchdayDate, "coordinator"));
+    }
+
+    return jsonResponse_({ ok: false, error: "Unknown action." });
+  } catch (err) {
+    return jsonResponse_({ ok: false, error: String(err && err.message ? err.message : err) });
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Mutation Handlers                                                          */
+/* -------------------------------------------------------------------------- */
+
+function handleSubmitRsvp_(body) {
+  var match = findFixtureByToken_(body.token);
+  if (!match) return { ok: false, error: "Invalid or expired RSVP link." };
+
+  var fx = match.fixture;
+  if (fx.locked) {
+    return { ok: false, error: "Teas numbers for this Saturday are now locked. Please contact the club directly for late changes." };
+  }
+
+  var players = clampInt_(body.players, 0, 30, 0);
+  var d = body.diet || {};
+  var veg = clampInt_(d.veg, 0, players + 2, 0);
+  var vegan = clampInt_(d.vegan, 0, players + 2, 0);
+  var gf = clampInt_(d.gf, 0, players + 2, 0);
+  var df = clampInt_(d.df, 0, players + 2, 0);
+  var notes = cleanStr_(d.notes, 300);
+
+  if (match.side === "home") {
+    var incUmps = toBool_(body.includeUmpires);
+    var maxSide = players + (incUmps ? 2 : 0);
+    fx.homePlayers = players;
+    fx.includeUmpires = incUmps;
+    fx.homeVeg = Math.min(veg, maxSide);
+    fx.homeVegan = Math.min(vegan, maxSide);
+    fx.homeGf = Math.min(gf, maxSide);
+    fx.homeDf = Math.min(df, maxSide);
+    fx.homeNotes = notes;
+    fx.homeConfirmed = true;
+    if (fx.venue === "tidworth" && body.keyHolder !== undefined) {
+      fx.keyHolder = cleanStr_(body.keyHolder, 80);
+    }
+    logAudit_("home_rsvp", "submitRsvp", fx.homeTeam + " v " + fx.awayTeam + " (" + homeTotal_(fx) + " teas)");
+  } else {
+    fx.awayPlayers = players;
+    fx.awayVeg = Math.min(veg, players);
+    fx.awayVegan = Math.min(vegan, players);
+    fx.awayGf = Math.min(gf, players);
+    fx.awayDf = Math.min(df, players);
+    fx.awayNotes = notes;
+    fx.awayConfirmed = true;
+    logAudit_("away_rsvp", "submitRsvp", fx.awayTeam + " @ " + fx.homeTeam + " (" + awayTotal_(fx) + " teas)");
+  }
+
+  updateFixtureRow_(match.rowIndex, fx);
+  return { ok: true, rsvp: buildRsvpPayload_(match) };
+}
+
+function handleSaveFixture_(data) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  var fid = cleanStr_(data.fixtureId, 80);
+  var existing = fid ? findFixtureById_(fid) : null;
+
+  var section = data.section === "women" ? "women" : "men";
+  var venue = (data.venue === "tidworth" || data.venue === "other") ? data.venue : "skew_bridge";
+  var venueLabel = cleanStr_(data.venueLabel, 80) || (venue === "tidworth" ? "Tidworth Oval" : "Skew Bridge");
+  var teasMode = (data.teasMode === "picnic" || data.teasMode === "no") ? data.teasMode : "yes";
+
+  if (existing) {
+    var fx = existing.fixture;
+    if (data.time !== undefined) fx.time = cleanStr_(data.time, 10) || "TBC";
+    if (data.section !== undefined) fx.section = section;
+    if (data.homeTeam !== undefined) fx.homeTeam = cleanStr_(data.homeTeam, 80) || fx.homeTeam;
+    if (data.awayTeam !== undefined) fx.awayTeam = cleanStr_(data.awayTeam, 80) || fx.awayTeam;
+    if (data.isDerby !== undefined) fx.isDerby = toBool_(data.isDerby);
+    if (data.venue !== undefined) {
+      fx.venue = venue;
+      fx.venueLabel = venueLabel;
+    }
+    if (data.teasMode !== undefined) fx.teasMode = teasMode;
+    if (data.homePlayers !== undefined) fx.homePlayers = clampInt_(data.homePlayers, 0, 30, fx.homePlayers);
+    if (data.includeUmpires !== undefined) fx.includeUmpires = toBool_(data.includeUmpires);
+    if (data.homeVeg !== undefined) fx.homeVeg = clampInt_(data.homeVeg, 0, 30, fx.homeVeg);
+    if (data.homeVegan !== undefined) fx.homeVegan = clampInt_(data.homeVegan, 0, 30, fx.homeVegan);
+    if (data.homeGf !== undefined) fx.homeGf = clampInt_(data.homeGf, 0, 30, fx.homeGf);
+    if (data.homeDf !== undefined) fx.homeDf = clampInt_(data.homeDf, 0, 30, fx.homeDf);
+    if (data.homeNotes !== undefined) fx.homeNotes = cleanStr_(data.homeNotes, 300);
+    if (data.homeConfirmed !== undefined) fx.homeConfirmed = toBool_(data.homeConfirmed);
+    if (data.awayPlayers !== undefined) fx.awayPlayers = clampInt_(data.awayPlayers, 0, 30, fx.awayPlayers);
+    if (data.awayVeg !== undefined) fx.awayVeg = clampInt_(data.awayVeg, 0, 30, fx.awayVeg);
+    if (data.awayVegan !== undefined) fx.awayVegan = clampInt_(data.awayVegan, 0, 30, fx.awayVegan);
+    if (data.awayGf !== undefined) fx.awayGf = clampInt_(data.awayGf, 0, 30, fx.awayGf);
+    if (data.awayDf !== undefined) fx.awayDf = clampInt_(data.awayDf, 0, 30, fx.awayDf);
+    if (data.awayNotes !== undefined) fx.awayNotes = cleanStr_(data.awayNotes, 300);
+    if (data.awayConfirmed !== undefined) fx.awayConfirmed = toBool_(data.awayConfirmed);
+    if (data.awayEmail !== undefined) fx.awayEmail = cleanStr_(data.awayEmail, 120);
+    if (data.umpSource !== undefined) fx.umpSource = data.umpSource === "sc" ? "sc" : "shc";
+    if (data.umpires !== undefined) fx.umpires = cleanStr_(data.umpires, 120) || "TBC";
+    if (data.keyHolder !== undefined) fx.keyHolder = cleanStr_(data.keyHolder, 80);
+
+    updateFixtureRow_(existing.rowIndex, fx);
+    logAudit_("coordinator", "saveFixture", "Updated " + fx.homeTeam + " v " + fx.awayTeam);
+  } else {
+    var date = cleanStr_(data.matchdayDate, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return { ok: false, error: "Invalid matchday date (expected YYYY-MM-DD)." };
+    }
+    var homeTeam = cleanStr_(data.homeTeam, 80);
+    var awayTeam = cleanStr_(data.awayTeam, 80);
+    if (!homeTeam || !awayTeam) {
+      return { ok: false, error: "Home and away team names are required." };
+    }
+    var newFx = {
+      fixtureId: "custom-" + generateToken_().slice(0, 12),
+      matchdayDate: date,
+      matchdayLabel: formatMatchdayLabel_(date),
+      time: cleanStr_(data.time, 10) || "TBC",
+      section: section,
+      homeTeam: homeTeam,
+      awayTeam: awayTeam,
+      isDerby: toBool_(data.isDerby),
+      division: cleanStr_(data.division, 120) || "Club Fixture / Friendly",
+      venue: venue,
+      venueLabel: venueLabel,
+      teasMode: teasMode,
+      homePlayers: clampInt_(data.homePlayers, 0, 30, 12),
+      includeUmpires: data.includeUmpires !== false,
+      homeVeg: clampInt_(data.homeVeg, 0, 30, 0),
+      homeVegan: clampInt_(data.homeVegan, 0, 30, 0),
+      homeGf: clampInt_(data.homeGf, 0, 30, 0),
+      homeDf: clampInt_(data.homeDf, 0, 30, 0),
+      homeNotes: cleanStr_(data.homeNotes, 300),
+      homeConfirmed: toBool_(data.homeConfirmed),
+      awayPlayers: clampInt_(data.awayPlayers, 0, 30, 0),
+      awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
+      awayConfirmed: toBool_(data.awayConfirmed),
+      awayEmail: cleanStr_(data.awayEmail, 120),
+      inviteSentAt: "",
+      inviteCount: 0,
+      autoRemind: true,
+      reminderSentAt: "",
+      umpSource: data.umpSource === "sc" ? "sc" : (SC_NEUTRAL_TEAMS[homeTeam] ? "sc" : "shc"),
+      umpires: cleanStr_(data.umpires, 120) || "TBC",
+      keyHolder: cleanStr_(data.keyHolder, 80),
+      homeToken: generateToken_(),
+      awayToken: generateToken_(),
+      locked: false,
+      clubEmailSentAt: "",
+      updatedAt: formatIsoNow_()
+    };
+    sheet.appendRow(fixtureToRow_(newFx));
+    logAudit_("coordinator", "createFixture", "Added " + newFx.homeTeam + " v " + newFx.awayTeam + " on " + date);
+  }
+
+  return buildDashboardPayload_();
+}
+
+function handleDeleteFixture_(fixtureId) {
+  var existing = findFixtureById_(fixtureId);
+  if (!existing) return { ok: false, error: "Fixture not found." };
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  sheet.deleteRow(existing.rowIndex);
+  logAudit_("coordinator", "deleteFixture", existing.fixture.homeTeam + " v " + existing.fixture.awayTeam);
+  return buildDashboardPayload_();
+}
+
+function handleToggleLock_(matchdayDate, locked) {
+  var date = cleanStr_(matchdayDate, 10);
+  var all = readAllFixtures_();
+  var count = 0;
+  all.forEach(function (entry) {
+    if (entry.fixture.matchdayDate === date) {
+      entry.fixture.locked = locked;
+      updateFixtureRow_(entry.rowIndex, entry.fixture);
+      count++;
+    }
+  });
+  logAudit_("coordinator", "toggleLock", date + " locked=" + locked + " (" + count + " fixtures)");
+  return buildDashboardPayload_();
+}
+
+function handleSaveSettings_(s) {
+  var updates = {};
+  if (s.CLUB_TEAS_EMAIL !== undefined) {
+    var em = cleanStr_(s.CLUB_TEAS_EMAIL, 120);
+    if (em && !isValidEmail_(em)) {
+      return { ok: false, error: "Club recipient email does not look valid." };
+    }
+    updates.CLUB_TEAS_EMAIL = em;
+  }
+  if (s.COORDINATOR_EMAIL !== undefined) {
+    var cem = cleanStr_(s.COORDINATOR_EMAIL, 120);
+    if (cem && !isValidEmail_(cem)) {
+      return { ok: false, error: "Coordinator email does not look valid." };
+    }
+    updates.COORDINATOR_EMAIL = cem;
+  }
+  ["AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL"].forEach(function (k) {
+    if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
+  });
+  saveSettingsMap_(updates);
+  logAudit_("coordinator", "saveSettings", Object.keys(updates).join(", "));
+  return buildDashboardPayload_();
+}
+
+function handleSendOppositionEmail_(body) {
+  var actor = "coordinator";
+  var match = null;
+
+  if (body.pin && isValidPin_(body.pin)) {
+    match = findFixtureById_(body.fixtureId);
+  } else if (body.token) {
+    var tokMatch = findFixtureByToken_(body.token);
+    if (tokMatch && tokMatch.side === "home") {
+      match = { rowIndex: tokMatch.rowIndex, fixture: tokMatch.fixture };
+      actor = "home_captain";
+    }
+  }
+
+  if (!match) {
+    return { ok: false, error: "Unauthorized or fixture not found." };
+  }
+
+  var fx = match.fixture;
+  var email = cleanStr_(body.email, 120).toLowerCase();
+  if (!isValidEmail_(email)) {
+    return { ok: false, error: "Please enter a valid opposition email address." };
+  }
+
+  if (fx.inviteCount >= MAX_INVITES_PER_FIXTURE) {
+    return { ok: false, error: "Invite limit reached for this fixture (" + MAX_INVITES_PER_FIXTURE + " sends). Copy the RSVP link instead." };
+  }
+
+  var settings = getSettings_();
+  var note = cleanStr_(body.note, 240);
+  var autoRemind = body.autoRemind !== undefined ? toBool_(body.autoRemind) : true;
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  var rsvpUrl = siteUrl + "/#rsvp=" + fx.awayToken;
+  var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
+
+  sendBrandedOppositionEmail_(fx, email, rsvpUrl, note, replyTo, false);
+
+  fx.awayEmail = email;
+  fx.inviteSentAt = formatShortUkTimestamp_();
+  fx.inviteCount = fx.inviteCount + 1;
+  fx.autoRemind = autoRemind;
+  updateFixtureRow_(match.rowIndex, fx);
+  upsertContact_("opposition", fx.awayTeam, email);
+  logAudit_(actor, "sendOppositionEmail", fx.homeTeam + " v " + fx.awayTeam + " -> " + email);
+
+  if (actor === "coordinator") {
+    var payload = buildDashboardPayload_();
+    payload.message = "Invite sent to " + email;
+    return payload;
+  }
+  return {
+    ok: true,
+    message: "Invite sent to " + email,
+    rsvp: buildRsvpPayload_({ fixture: fx, side: "home" })
+  };
+}
+
+function handleSendClubEmail_(matchdayDate, actor) {
+  var settings = getSettings_();
+  var clubEmail = String(settings.CLUB_TEAS_EMAIL || "").trim();
+  if (!isValidEmail_(clubEmail)) {
+    return { ok: false, error: "Club recipient email is not configured yet. Add it under Club Teas Email settings first." };
+  }
+
+  var date = cleanStr_(matchdayDate, 10);
+  var dayEntries = readAllFixtures_().filter(function (e) { return e.fixture.matchdayDate === date; });
+  if (!dayEntries.length) {
+    return { ok: false, error: "No home fixtures found for " + date + "." };
+  }
+
+  dayEntries.sort(function (a, b) { return a.fixture.time.localeCompare(b.fixture.time); });
+  var fixtures = dayEntries.map(function (e) { return e.fixture; });
+  var label = fixtures[0].matchdayLabel || formatMatchdayLabel_(date);
+  var shortD = formatShortDate_(date);
+
+  var html = buildClubTeasEmailHtml_(label, fixtures);
+  var textBody = buildClubTeasEmailText_(label, fixtures);
+  var subject = "SHC Matchday Teas \u2014 " + shortD + " (" + fixtures.length + " home fixtures)";
+
+  var opts = {
+    htmlBody: html,
+    name: "Salisbury Hockey Club \u2014 Matchday Teas"
+  };
+  if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
+    opts.replyTo = settings.COORDINATOR_EMAIL;
+  }
+  MailApp.sendEmail(clubEmail, subject, textBody, opts);
+
+  var sentStamp = formatShortUkTimestamp_();
+  var lockAfter = toBool_(settings.LOCK_AFTER_CLUB_EMAIL);
+  dayEntries.forEach(function (entry) {
+    entry.fixture.clubEmailSentAt = sentStamp;
+    if (lockAfter && actor === "trigger") {
+      entry.fixture.locked = true;
+    }
+    updateFixtureRow_(entry.rowIndex, entry.fixture);
+  });
+
+  logAudit_(actor, "sendClubEmail", date + " -> " + clubEmail + " (" + fixtures.length + " fixtures)");
+  if (actor === "coordinator") {
+    var payload = buildDashboardPayload_();
+    payload.message = "Club teas email sent to " + clubEmail;
+    return payload;
+  }
+  return { ok: true, sentTo: clubEmail, count: fixtures.length };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Automated weekly triggers                                                  */
+/* -------------------------------------------------------------------------- */
+
+function syncFixturesFromStats() {
+  var settings = getSettings_();
+  var statsUrl = settings.STATS_URL || "https://hockey.dave-hillier.co.uk/data/stats.json";
+  var resp = UrlFetchApp.fetch(statsUrl, { muteHttpExceptions: true });
+  if (resp.getResponseCode() !== 200) {
+    throw new Error("Could not fetch fixtures from stats.json (HTTP " + resp.getResponseCode() + ")");
+  }
+
+  var data = JSON.parse(resp.getContentText());
+  var upcoming = (data.fixtures && data.fixtures.upcoming) ? data.fixtures.upcoming : [];
+  var homeGames = upcoming.filter(function (f) { return !!f.homeUs; });
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
+  var existingList = readAllFixtures_();
+  var byId = {};
+  existingList.forEach(function (e) { byId[e.fixture.fixtureId] = e; });
+
+  var added = 0;
+  var updated = 0;
+
+  homeGames.forEach(function (g) {
+    var fid = String(g.id || "");
+    if (!fid || !g.date) return;
+    var sec = g.section === "women" ? "women" : "men";
+    var homeName = formatShcTeam(g.homeTeam, sec);
+    var awayName = g.awayUs ? formatShcTeam(g.awayTeam, sec) : cleanStr_(g.awayTeam, 80);
+    var rawVenue = String(g.venue || "");
+    var isTidworth = rawVenue.toLowerCase().indexOf("tidworth") !== -1;
+    var venue = isTidworth ? "tidworth" : "skew_bridge";
+    var venueLabel = isTidworth ? "Tidworth Oval" : "Skew Bridge";
+    var teasMode = isTidworth ? "picnic" : "yes";
+    var rawTime = String(g.time || "").trim();
+    var timeStr = (!rawTime || rawTime === "00:00") ? "TBC" : rawTime;
+
+    if (byId[fid]) {
+      var entry = byId[fid];
+      var fx = entry.fixture;
+      var changed = false;
+      if (fx.time !== timeStr) { fx.time = timeStr; changed = true; }
+      if (fx.division !== cleanStr_(g.division, 120)) { fx.division = cleanStr_(g.division, 120); changed = true; }
+      if (fx.venue !== venue && !fx.homeConfirmed) {
+        fx.venue = venue;
+        fx.venueLabel = venueLabel;
+        fx.teasMode = teasMode;
+        changed = true;
+      }
+      if (changed) {
+        updateFixtureRow_(entry.rowIndex, fx);
+        updated++;
+      }
+    } else {
+      var newFx = {
+        fixtureId: fid,
+        matchdayDate: String(g.date).slice(0, 10),
+        matchdayLabel: formatMatchdayLabel_(String(g.date).slice(0, 10)),
+        time: timeStr,
+        section: sec,
+        homeTeam: homeName,
+        awayTeam: awayName,
+        isDerby: Boolean(g.homeUs && g.awayUs),
+        division: cleanStr_(g.division, 120),
+        venue: venue,
+        venueLabel: venueLabel,
+        teasMode: teasMode,
+        homePlayers: 12,
+        includeUmpires: true,
+        homeVeg: 0, homeVegan: 0, homeGf: 0, homeDf: 0, homeNotes: "",
+        homeConfirmed: false,
+        awayPlayers: 0,
+        awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
+        awayConfirmed: false,
+        awayEmail: "",
+        inviteSentAt: "",
+        inviteCount: 0,
+        autoRemind: true,
+        reminderSentAt: "",
+        umpSource: SC_NEUTRAL_TEAMS[homeName] ? "sc" : "shc",
+        umpires: SC_NEUTRAL_TEAMS[homeName] ? "SC appointed" : "TBC",
+        keyHolder: "",
+        homeToken: generateToken_(),
+        awayToken: generateToken_(),
+        locked: false,
+        clubEmailSentAt: "",
+        updatedAt: formatIsoNow_()
+      };
+      sheet.appendRow(fixtureToRow_(newFx));
+      added++;
+    }
+  });
+
+  logAudit_("system", "syncFixturesFromStats", "Added " + added + ", updated " + updated);
+  return { added: added, updated: updated, totalUpcomingHome: homeGames.length };
+}
+
+function getNextMatchdayDate_() {
+  var today = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
+  var dates = {};
+  readAllFixtures_().forEach(function (e) {
+    if (e.fixture.matchdayDate >= today) dates[e.fixture.matchdayDate] = true;
+  });
+  var sorted = Object.keys(dates).sort();
+  return sorted.length ? sorted[0] : "";
+}
+
+function sendWednesdayNudges() {
+  var settings = getSettings_();
+  if (!toBool_(settings.AUTO_NUDGE_WED)) return;
+  var nextDate = getNextMatchdayDate_();
+  if (!nextDate) return;
+
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  var contacts = readContacts_();
+  var homeCapEmails = {};
+  contacts.forEach(function (c) {
+    if (c.type === "home_captain") homeCapEmails[c.teamName.toLowerCase()] = c.email;
+  });
+
+  var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
+  var entries = readAllFixtures_().filter(function (e) { return e.fixture.matchdayDate === nextDate && !e.fixture.locked; });
+  var pendingSummary = [];
+
+  entries.forEach(function (entry) {
+    var fx = entry.fixture;
+    if (!fx.homeConfirmed) {
+      pendingSummary.push(fx.time + " " + fx.homeTeam + " (home unconfirmed)");
+      var capEmail = homeCapEmails[fx.homeTeam.toLowerCase()];
+      if (capEmail && isValidEmail_(capEmail)) {
+        sendHomeCaptainNudgeEmail_(fx, capEmail, siteUrl + "/#rsvp=" + fx.homeToken, replyTo);
+      }
+    }
+    if (!fx.awayConfirmed) {
+      pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.awayEmail ? " (away invited)" : " (away not invited)"));
+      if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
+        sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", replyTo, true);
+        fx.reminderSentAt = formatShortUkTimestamp_();
+        updateFixtureRow_(entry.rowIndex, fx);
+      }
+    }
+  });
+
+  if (pendingSummary.length && isValidEmail_(settings.COORDINATOR_EMAIL)) {
+    MailApp.sendEmail(
+      settings.COORDINATOR_EMAIL,
+      "SHC Teas \u2014 Pending confirmations for " + formatShortDate_(nextDate),
+      "The following fixtures still need confirmation ahead of " + formatMatchdayLabel_(nextDate) + ":\n\n- " + pendingSummary.join("\n- ") + "\n\nOpen dashboard: " + siteUrl,
+      { name: "Salisbury Hockey Club \u2014 Matchday Teas" }
+    );
+  }
+  logAudit_("system", "sendWednesdayNudges", nextDate + ": " + pendingSummary.length + " pending");
+}
+
+function sendThursdayTidworthGuides() {
+  var settings = getSettings_();
+  if (!toBool_(settings.AUTO_TIDWORTH_THU)) return;
+  var nextDate = getNextMatchdayDate_();
+  if (!nextDate) return;
+
+  var twEntries = readAllFixtures_().filter(function (e) {
+    return e.fixture.matchdayDate === nextDate && e.fixture.venue === "tidworth";
+  });
+  if (!twEntries.length) return;
+
+  var homeCapEmails = {};
+  readContacts_().forEach(function (c) {
+    if (c.type === "home_captain") homeCapEmails[c.teamName.toLowerCase()] = c.email;
+  });
+
+  var sent = 0;
+  twEntries.forEach(function (e) {
+    var fx = e.fixture;
+    var to = homeCapEmails[fx.homeTeam.toLowerCase()] || settings.COORDINATOR_EMAIL;
+    if (!isValidEmail_(to)) return;
+    MailApp.sendEmail(
+      to,
+      "Tidworth Oval Home Game Info \u2014 " + fx.homeTeam + " (" + formatShortDate_(nextDate) + ")",
+      buildTidworthPlainText_(fx),
+      {
+        htmlBody: buildTidworthEmailHtml_(fx),
+        name: "Salisbury Hockey Club \u2014 Matchday Teas"
+      }
+    );
+    sent++;
+  });
+  logAudit_("system", "sendThursdayTidworthGuides", nextDate + ": sent " + sent);
+}
+
+function sendThursdayClubTeasEmail() {
+  var settings = getSettings_();
+  if (!toBool_(settings.AUTO_SEND_CLUB_THU)) return;
+  var nextDate = getNextMatchdayDate_();
+  if (!nextDate) return;
+
+  if (!isValidEmail_(settings.CLUB_TEAS_EMAIL)) {
+    if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
+      MailApp.sendEmail(
+        settings.COORDINATOR_EMAIL,
+        "SHC Teas \u2014 Club email not set yet (" + formatShortDate_(nextDate) + ")",
+        "Thursday's automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.\n\nAdd the club email in the Club Teas Email tab to enable automatic sends.",
+        { name: "Salisbury Hockey Club \u2014 Matchday Teas" }
+      );
+    }
+    logAudit_("system", "sendThursdayClubTeasEmail", "Skipped — CLUB_TEAS_EMAIL blank");
+    return;
+  }
+
+  handleSendClubEmail_(nextDate, "trigger");
+}
+
+/* -------------------------------------------------------------------------- */
+/* Branded pure-claret email templates                                      */
+/* -------------------------------------------------------------------------- */
+
+function emailWrapper_(badge, title, innerHtml) {
+  return '' +
+    '<div style="background:#f6f4f2;padding:24px 12px;font-family:-apple-system,BlinkMacSystemFont,\'Segoe UI\',Roboto,Arial,sans-serif;color:#171314;">' +
+      '<div style="max-width:600px;margin:0 auto;background:#ffffff;border:1px solid #eae4e1;border-radius:18px;overflow:hidden;">' +
+        '<div style="background:#5c141c;background-image:linear-gradient(135deg,#3a0a10 0%,#6f1a22 58%,#8c222d 100%);padding:22px 24px;color:#ffffff;">' +
+          '<div style="font-size:11px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:#ffe8ba;">' + escapeHtml_(badge) + '</div>' +
+          '<div style="font-size:22px;font-weight:800;letter-spacing:-0.02em;margin-top:4px;color:#ffffff;">' + escapeHtml_(title) + '</div>' +
+        '</div>' +
+        '<div style="padding:24px;font-size:14px;line-height:1.55;color:#171314;">' +
+          innerHtml +
+        '</div>' +
+        '<div style="padding:14px 24px;border-top:1px solid #eae4e1;background:#faf8f6;font-size:12px;color:#6e6265;">' +
+          'Salisbury Hockey Club &middot; Matchday Teas &amp; Umpires' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+}
+
+function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder) {
+  var shortD = formatShortDate_(fx.matchdayDate);
+  var prefix = isReminder ? "Quick reminder: " : "";
+  var subject = prefix + "Salisbury HC Matchday & Teas RSVP \u2014 " + shortD + " (" + fx.time + ")";
+
+  var venueHtml;
+  var venueText;
+  if (fx.venue === "tidworth") {
+    venueHtml =
+      '<div style="background:#fffaf0;border:1px solid #e7d4a5;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#5c4414;">' +
+        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#8a5e00;margin-bottom:4px;">Tidworth Oval &amp; Picnic Teas</div>' +
+        '<div><strong>Pitch:</strong> 3 Hampshire Cross, Tidworth <strong>SP9 7SG</strong></div>' +
+        '<div><strong>Parking:</strong> What3Words ///caressing.aviators.badly &middot; Extra parking outside Tidworth Barracks past the 3G Astro.</div>' +
+        '<div style="margin-top:4px;"><strong>Post-match teas:</strong> <strong>Picnic Teas</strong> at <strong>Clarendon Social Club (SP9 7QA)</strong> &mdash; free use for visiting sides; drinks available at the bar.</div>' +
+      '</div>';
+    venueText = "Venue: Tidworth Oval, 3 Hampshire Cross, Tidworth SP9 7SG\n" +
+      "Parking: ///caressing.aviators.badly (extra parking outside Tidworth Barracks past the 3G Astro)\n" +
+      "Teas: Picnic Teas at Clarendon Social Club (SP9 7QA) — free use; buy drinks at the bar.";
+  } else {
+    venueHtml =
+      '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#4c4346;">' +
+        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6f1a22;margin-bottom:4px;">Skew Bridge Clubhouse</div>' +
+        '<div><strong>Venue:</strong> Salisbury &amp; South Wilts Sports Club, Wilton Road, <strong>SP2 9NY</strong></div>' +
+        '<div style="margin-top:4px;"><strong>Post-match teas:</strong> Served in the clubhouse bar after the game.</div>' +
+      '</div>';
+    venueText = "Venue: Skew Bridge — Salisbury & South Wilts Sports Club, Wilton Road, SP2 9NY\n" +
+      "Teas: Served in the clubhouse bar after the match.";
+  }
+
+  var noteHtml = personalNote
+    ? '<div style="border-left:3px solid #6f1a22;background:#faf8f6;padding:10px 14px;margin:12px 0;font-style:italic;color:#4c4346;">\u201C' + escapeHtml_(personalNote) + '\u201D</div>'
+    : '';
+
+  var bodyHtml =
+    '<p style="margin:0 0 12px;">Hi there,</p>' +
+    '<p style="margin:0 0 12px;">' +
+      (isReminder
+        ? 'Just a quick nudge ahead of Saturday \u2014 we still need your tea numbers for '
+        : 'We\u2019re looking forward to hosting ') +
+      '<strong>' + escapeHtml_(fx.awayTeam) + '</strong> v <strong>' + escapeHtml_(fx.homeTeam) + '</strong> ' +
+      'on <strong>' + escapeHtml_(fx.matchdayLabel) + '</strong> (' + escapeHtml_(fx.time) + ' pushback).' +
+    '</p>' +
+    noteHtml +
+    venueHtml +
+    '<div style="text-align:center;margin:22px 0 10px;">' +
+      '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Confirm Your Teas (10 secs) &rarr;</a>' +
+    '</div>' +
+    '<p style="text-align:center;font-size:12px;color:#6e6265;margin:0;">No login needed. You can re-open the same link anytime to update numbers.</p>';
+
+  var plain = "Hi there,\n\n" +
+    (isReminder ? "Quick nudge ahead of Saturday — could you confirm your tea numbers for " : "We're looking forward to hosting ") +
+    fx.awayTeam + " v " + fx.homeTeam + " on " + fx.matchdayLabel + " (" + fx.time + ").\n\n" +
+    (personalNote ? "\"" + personalNote + "\"\n\n" : "") +
+    venueText + "\n\n" +
+    "Confirm your teas (10 secs, no login): " + rsvpUrl + "\n";
+
+  var opts = {
+    htmlBody: emailWrapper_("Salisbury Hockey Club", "Matchday Info & Teas RSVP", bodyHtml),
+    name: "Salisbury Hockey Club \u2014 Matchday Teas"
+  };
+  if (replyTo) opts.replyTo = replyTo;
+
+  MailApp.sendEmail(email, subject, plain, opts);
+}
+
+function sendHomeCaptainNudgeEmail_(fx, email, rsvpUrl, replyTo) {
+  var subject = "Quick confirm: " + fx.homeTeam + " teas (" + formatShortDate_(fx.matchdayDate) + " " + fx.time + ")";
+  var bodyHtml =
+    '<p style="margin:0 0 12px;">Hi captain,</p>' +
+    '<p style="margin:0 0 12px;">Could you take 5 seconds to confirm tea numbers &amp; any dietary requirements for <strong>' +
+      escapeHtml_(fx.homeTeam) + ' v ' + escapeHtml_(fx.awayTeam) + '</strong> (' + escapeHtml_(fx.time) + ')?</p>' +
+    '<div style="text-align:center;margin:20px 0;">' +
+      '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Confirm Home Teas &rarr;</a>' +
+    '</div>' +
+    '<p style="font-size:12px;color:#6e6265;margin:0;">You can also send the opposition captain their invite straight from that same link.</p>';
+
+  var opts = {
+    htmlBody: emailWrapper_("Salisbury Hockey Club", "Home Captain Teas Confirm", bodyHtml),
+    name: "Salisbury Hockey Club \u2014 Matchday Teas"
+  };
+  if (replyTo) opts.replyTo = replyTo;
+  MailApp.sendEmail(email, subject, "Confirm teas for " + fx.homeTeam + " v " + fx.awayTeam + ": " + rsvpUrl, opts);
+}
+
+function buildClubTeasEmailHtml_(label, fixtures) {
+  var club = { total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
+  var picnic = { total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
+  var allergies = [];
+
+  var rowsHtml = fixtures.map(function (fx) {
+    var h = homeTotal_(fx);
+    var a = awayTotal_(fx);
+    var tot = h + a;
+    var d = combinedDiet_(fx);
+    var b = fx.venue === "tidworth" ? picnic : club;
+    b.games++; b.total += tot; b.veg += d.veg; b.vegan += d.vegan; b.gf += d.gf; b.df += d.df;
+    if (d.notes) {
+      allergies.push('<div><strong>' + escapeHtml_(fx.time + ' ' + fx.homeTeam) + ':</strong> ' + escapeHtml_(d.notes) + '</div>');
+    }
+    var typeColor = fx.teasMode === "picnic" ? "#8a5e00" : (fx.teasMode === "no" ? "#6e6265" : "#047857");
+    var typeLabel = fx.teasMode === "picnic" ? "PICNIC" : fx.teasMode.toUpperCase();
+    return '' +
+      '<tr>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;font-weight:700;">' + escapeHtml_(fx.time) + '</td>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + escapeHtml_(fx.homeTeam + ' v ' + fx.awayTeam) + '</td>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;font-size:11px;font-weight:700;color:' + typeColor + ';">' + typeLabel + '</td>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + h + (fx.includeUmpires ? ' (+2u)' : '') + '</td>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + a + '</td>' +
+        '<td style="padding:8px 0;border-bottom:1px solid #eae4e1;"><strong>' + tot + '</strong> <span style="font-size:12px;color:#6e6265;">(' + escapeHtml_(dietShortText_(d)) + ')</span></td>' +
+      '</tr>';
+  }).join("");
+
+  var clubStd = Math.max(0, club.total - (club.veg + club.vegan + club.gf + club.df));
+  var picStd = Math.max(0, picnic.total - (picnic.veg + picnic.vegan + picnic.gf + picnic.df));
+
+  var splitHtml =
+    '<table style="width:100%;border-collapse:separate;border-spacing:0 0;margin-bottom:16px;">' +
+      '<tr>' +
+        '<td style="width:50%;padding-right:6px;vertical-align:top;">' +
+          '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:12px 14px;">' +
+            '<div style="font-size:12px;font-weight:700;color:#171314;">Skew Bridge Clubhouse</div>' +
+            '<div style="font-size:26px;font-weight:800;color:#6f1a22;line-height:1.2;">' + club.total + '</div>' +
+            '<div style="font-size:11px;color:#4c4346;">' + clubStd + ' Std &middot; ' + club.veg + ' Veg &middot; ' + club.vegan + ' Vegan &middot; ' + club.gf + ' GF &middot; ' + club.df + ' DF</div>' +
+          '</div>' +
+        '</td>' +
+        '<td style="width:50%;padding-left:6px;vertical-align:top;">' +
+          '<div style="background:' + (picnic.total ? '#fffaf0' : '#faf8f6') + ';border:1px solid ' + (picnic.total ? '#e7d4a5' : '#eae4e1') + ';border-radius:12px;padding:12px 14px;">' +
+            '<div style="font-size:12px;font-weight:700;color:#171314;">Tidworth Picnic Packs</div>' +
+            '<div style="font-size:26px;font-weight:800;color:' + (picnic.total ? '#8a5e00' : '#a3979a') + ';line-height:1.2;">' + picnic.total + '</div>' +
+            '<div style="font-size:11px;color:#4c4346;">' + picStd + ' Std &middot; ' + picnic.veg + ' Veg &middot; ' + picnic.vegan + ' Vegan &middot; ' + picnic.gf + ' GF &middot; ' + picnic.df + ' DF</div>' +
+          '</div>' +
+        '</td>' +
+      '</tr>' +
+    '</table>';
+
+  var allergyHtml =
+    '<div style="background:#fffaf0;border:1px solid #e7d4a5;border-radius:12px;padding:12px 14px;margin-bottom:18px;">' +
+      '<div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#8a5e00;margin-bottom:4px;">Allergies &amp; Special Requests</div>' +
+      '<div style="font-size:13px;color:#5c4414;">' + (allergies.length ? allergies.join("") : "No special allergy notes recorded for this Saturday.") + '</div>' +
+    '</div>';
+
+  var tableHtml =
+    '<table style="width:100%;border-collapse:collapse;font-size:13px;text-align:left;">' +
+      '<thead>' +
+        '<tr style="border-bottom:2px solid #eae4e1;font-size:11px;text-transform:uppercase;color:#6e6265;">' +
+          '<th style="padding:6px 8px 6px 0;">Time</th>' +
+          '<th style="padding:6px 8px 6px 0;">Fixture</th>' +
+          '<th style="padding:6px 8px 6px 0;">Type</th>' +
+          '<th style="padding:6px 8px 6px 0;">Home</th>' +
+          '<th style="padding:6px 8px 6px 0;">Away</th>' +
+          '<th style="padding:6px 0;">Total &amp; Dietary</th>' +
+        '</tr>' +
+      '</thead>' +
+      '<tbody>' + rowsHtml + '</tbody>' +
+    '</table>';
+
+  return emailWrapper_("Salisbury Hockey Club", label, splitHtml + allergyHtml + tableHtml);
+}
+
+function buildClubTeasEmailText_(label, fixtures) {
+  var clubTot = 0;
+  var picTot = 0;
+  var lines = ["SALISBURY HC — MATCHDAY TEAS (" + label + ")", ""];
+  fixtures.forEach(function (fx) {
+    var h = homeTotal_(fx);
+    var a = awayTotal_(fx);
+    var tot = h + a;
+    if (fx.teasMode === "picnic") picTot += tot;
+    else if (fx.teasMode === "yes") clubTot += tot;
+    var tag = fx.venue === "tidworth" ? " [TIDWORTH PICNIC]" : "";
+    lines.push(fx.time + " " + fx.homeTeam + " v " + fx.awayTeam + tag + ": " + tot + " teas (" + h + " Home + " + a + " Away) — " + dietShortText_(combinedDiet_(fx)));
+  });
+  lines.push("");
+  lines.push("Skew Bridge Clubhouse Total: " + clubTot);
+  lines.push("Tidworth Picnic Packs (Clarendon Social Club SP9 7QA): " + picTot);
+  return lines.join("\n");
+}
+
+function buildTidworthPlainText_(fx) {
+  return [
+    "TIDWORTH OVAL — HOME GAME INFO (" + fx.homeTeam + " v " + fx.awayTeam + ", " + fx.time + ")",
+    "",
+    "1. Collect Keys",
+    "Tidworth Leisure Centre, Nadder Road, SP9 7QN",
+    "- Astroturf key (No. 3 or 4, blue tag)",
+    "- Oval changing room keys (No. 12 bunch, blue tag)",
+    "- 24h Helpdesk if missing: 01980 885103 (Oval AT A 011 / Astro TX S 013)",
+    "",
+    "2. Pitch & Parking",
+    "Tidworth Oval, 3 Hampshire Cross, SP9 7SG",
+    "Gate What3Words: https://w3w.co/caressing.aviators.badly",
+    "Players-only Oval car park (lock gate after entry). Overflow parking outside Tidworth Barracks past the 3G Astro.",
+    "",
+    "3. Picnic Teas",
+    "Clarendon Social Club, SP9 7QA (free use for SHC — please encourage players to buy drinks at the bar).",
+    "",
+    "4. On Arrival & Lock-Up",
+    "- Open the Oval car park gate for players, then lock it once cars are in.",
+    "- Unlock the pedestrian gate connecting the Oval to the Astro.",
+    "- No alarm & hot water is automatic.",
+    "- Paper towels only in indoor bins; all other rubbish goes in outside Biffa bins.",
+    "- Lock up after play and return both key sets to Leisure Centre reception (or security if closed)."
+  ].join("\n");
+}
+
+function buildTidworthEmailHtml_(fx) {
+  var inner =
+    '<p style="margin:0 0 14px;">Key details for <strong>' + escapeHtml_(fx.homeTeam + ' v ' + fx.awayTeam) + '</strong> (' + escapeHtml_(fx.time) + ' pushback):</p>' +
+    '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px;">' +
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#6f1a22;">1. Collect Keys</div>' +
+      '<div><strong>Tidworth Leisure Centre, Nadder Road (SP9 7QN)</strong></div>' +
+      '<div>Astroturf key (No. 3 or 4, blue tag) &middot; Oval changing rooms (No. 12 bunch, blue tag)</div>' +
+      '<div style="margin-top:4px;font-size:12px;">24h Helpdesk: <strong>01980 885103</strong> (Oval AT A 011 &middot; Astro TX S 013)</div>' +
+    '</div>' +
+    '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px;">' +
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#6f1a22;">2. Pitch &amp; Parking</div>' +
+      '<div><strong>Tidworth Oval, 3 Hampshire Cross (SP9 7SG)</strong></div>' +
+      '<div>Gate What3Words: <a href="https://w3w.co/caressing.aviators.badly" style="color:#6f1a22;font-weight:700;">///caressing.aviators.badly</a></div>' +
+      '<div style="margin-top:4px;font-size:12px;">Players-only Oval car park (lock gate after entry). Overflow parking outside Tidworth Barracks past the 3G Astro.</div>' +
+    '</div>' +
+    '<div style="background:#fffaf0;border:1px solid #e7d4a5;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:13px;color:#5c4414;">' +
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#8a5e00;">3. Picnic Teas</div>' +
+      '<div><strong>Clarendon Social Club (SP9 7QA)</strong></div>' +
+      '<div style="font-size:12px;">Free use for SHC &mdash; please encourage players to buy drinks at the bar.</div>' +
+    '</div>' +
+    '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:12px 14px;font-size:13px;">' +
+      '<div style="font-size:11px;font-weight:700;text-transform:uppercase;color:#6f1a22;">4. On Arrival &amp; Lock-Up</div>' +
+      '<ul style="margin:6px 0 0;padding-left:18px;font-size:12px;">' +
+        '<li>Open the Oval car park gate for players, then lock it once cars are in.</li>' +
+        '<li>Unlock the pedestrian gate connecting the Oval to the Astro.</li>' +
+        '<li>No alarm &amp; hot water is automatic.</li>' +
+        '<li>Paper towels only in indoor bins; all other rubbish goes in outside Biffa bins.</li>' +
+        '<li>Lock up after play and return both key sets to Leisure Centre reception (or security if closed).</li>' +
+      '</ul>' +
+    '</div>';
+
+  return emailWrapper_("Tidworth Oval Home Game", "Keys, Parking & Picnic Teas", inner);
+}

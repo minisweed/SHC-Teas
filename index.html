@@ -1,0 +1,2225 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#6f1a22">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="SHC Teas">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./shc-logo.png">
+  <link rel="apple-touch-icon" href="./icon-192.png">
+  <title>Salisbury HC — Matchday Teas &amp; Umpires</title>
+  <script src="./config.js"></script>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      color-scheme: light;
+      font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      font-size: 15px;
+      line-height: 1.45;
+      color: #171314;
+      background-color: #f6f4f2;
+      background-image:
+        radial-gradient(circle at 14% 8%, rgba(111, 26, 34, 0.07), transparent 44%),
+        radial-gradient(circle at 88% 92%, rgba(201, 151, 59, 0.07), transparent 46%);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: #6f1a22; }
+    button, input, select, textarea { font: inherit; }
+    .hidden { display: none !important; }
+
+    /* Layout */
+    .shell { max-width: 960px; margin: 0 auto; padding: 20px 14px 48px; }
+    .shell-narrow { max-width: 440px; margin: 0 auto; padding: 36px 14px 48px; }
+    .stack-xs { display: flex; flex-direction: column; gap: 6px; }
+    .stack-sm { display: flex; flex-direction: column; gap: 10px; }
+    .stack-md { display: flex; flex-direction: column; gap: 14px; }
+    .stack-lg { display: flex; flex-direction: column; gap: 20px; }
+    .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .row-nowrap { display: flex; align-items: center; gap: 12px; }
+    .grow { flex: 1 1 auto; min-width: 0; }
+    .shrink-0 { flex-shrink: 0; }
+    .text-center { text-align: center; }
+    .text-right { text-align: right; }
+    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+    @media (max-width: 640px) {
+      .grid-2 { grid-template-columns: 1fr; }
+      .grid-2-keep { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+    }
+    .grid-2-keep { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+
+    /* Typography */
+    .t-ink { color: #171314; }
+    .t-ink2 { color: #4c4346; }
+    .t-mute { color: #6e6265; }
+    .t-dim { color: #a3979a; }
+    .t-claret { color: #6f1a22; }
+    .t-gold { color: #8a5e00; }
+    .t-gold-dark { color: #5c4414; }
+    .t-green { color: #047857; }
+    .t-danger { color: #b91c1c; }
+    .t-white { color: #ffffff; }
+    .t-white-soft { color: rgba(255, 255, 255, 0.88); }
+    .label {
+      display: block;
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #6e6265;
+    }
+    .fs-xs { font-size: 12px; }
+    .fs-sm { font-size: 13.5px; }
+    .fs-md { font-size: 15px; }
+    .fs-lg { font-size: 17px; }
+    .fs-xl { font-size: 22px; }
+    .fs-2xl { font-size: 28px; }
+    .fw-600 { font-weight: 600; }
+    .fw-700 { font-weight: 700; }
+    .fw-800 { font-weight: 800; }
+    .tight { letter-spacing: -0.03em; }
+    .tabular { font-variant-numeric: tabular-nums; }
+    h1, h2, h3, p { margin: 0; }
+
+    /* Pure Salisbury HC claret hero (zero blue) */
+    .hero {
+      background-color: #4a0e16;
+      background-image: linear-gradient(135deg, #3a0a10 0%, #6f1a22 58%, #8c222d 100%);
+      color: #ffffff;
+      padding: 24px 26px;
+    }
+    .hero-center { text-align: center; padding: 28px 24px 24px; }
+    .crest-box {
+      width: 60px;
+      height: 60px;
+      border-radius: 18px;
+      background: #ffffff;
+      border: 2px solid rgba(255, 224, 168, 0.72);
+      box-shadow: 0 14px 30px -10px rgba(0, 0, 0, 0.42);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 6px;
+      flex-shrink: 0;
+    }
+    .crest-box-lg { width: 78px; height: 78px; border-radius: 22px; padding: 8px; }
+    .crest-box img { width: 100%; height: 100%; object-fit: contain; display: block; }
+    .hero-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.16);
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      color: #ffe8ba;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+    }
+    .hero-nav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: rgba(0, 0, 0, 0.22);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+      padding: 4px;
+      overflow-x: auto;
+      white-space: nowrap;
+      max-width: 100%;
+    }
+    .tab-btn {
+      border: 0;
+      border-radius: 999px;
+      padding: 8px 15px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+      background: transparent;
+      color: rgba(255, 255, 255, 0.92);
+    }
+    .tab-btn:hover { background: rgba(255, 255, 255, 0.12); color: #ffffff; }
+    .tab-btn.active {
+      background: #ffffff;
+      color: #6f1a22;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+    }
+
+    /* Surfaces */
+    .card {
+      background: #ffffff;
+      border: 1px solid #eae4e1;
+      border-radius: 22px;
+      box-shadow: 0 22px 52px -24px rgba(20, 12, 14, 0.18), 0 2px 6px rgba(20, 12, 14, 0.04);
+      overflow: hidden;
+    }
+    .card-pad { padding: 22px 24px; }
+    .card-flat {
+      background: #ffffff;
+      border: 1px solid #eae4e1;
+      border-radius: 18px;
+      box-shadow: 0 6px 18px -12px rgba(20, 12, 14, 0.14);
+      padding: 16px 20px;
+      transition: border-color 0.15s ease;
+    }
+    .card-flat:hover { border-color: #d8ceca; }
+    .soft-box {
+      background: #faf8f6;
+      border: 1px solid #eae4e1;
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .gold-box {
+      background: #fffaf0;
+      border: 1px solid #e7d4a5;
+      border-radius: 16px;
+      padding: 12px 16px;
+      color: #5c4414;
+    }
+    .danger-box {
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 12px;
+      padding: 10px 14px;
+      color: #b91c1c;
+      font-size: 13px;
+      font-weight: 600;
+    }
+    .meta-bar {
+      background: #faf8f6;
+      border-bottom: 1px solid #eae4e1;
+      padding: 12px 22px;
+      font-size: 12.5px;
+      color: #4c4346;
+    }
+    .divider-b { border-bottom: 1px solid #eae4e1; padding-bottom: 14px; }
+    .divider-t { border-top: 1px solid #eae4e1; padding-top: 14px; }
+
+    /* Fixture row */
+    .fx-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+    .fx-time { width: 52px; font-size: 15px; font-weight: 800; color: #6f1a22; flex-shrink: 0; }
+    .fx-main { flex: 1 1 240px; min-width: 0; }
+    .fx-counts { text-align: right; flex: 0 0 auto; }
+    .fx-actions { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+    @media (max-width: 680px) {
+      .hero { padding: 20px 18px; }
+      .card-pad { padding: 18px; }
+      .fx-counts { text-align: left; padding-left: 64px; width: 100%; }
+      .fx-actions { padding-left: 64px; width: 100%; justify-content: space-between; }
+    }
+
+    /* Inputs */
+    .input {
+      width: 100%;
+      background: #faf8f6;
+      border: 1.5px solid #d8ceca;
+      border-radius: 14px;
+      padding: 10px 14px;
+      color: #171314;
+      font-size: 14px;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+    }
+    .input::placeholder { color: #8c7f82; }
+    .input:focus {
+      outline: none;
+      border-color: #6f1a22;
+      box-shadow: 0 0 0 4px rgba(111, 26, 34, 0.12);
+      background: #ffffff;
+    }
+    .input-inline { width: auto; min-width: 170px; font-weight: 700; cursor: pointer; }
+    .input-wrap { position: relative; }
+    .input-pin { padding-right: 64px; text-align: center; font-weight: 700; letter-spacing: 0.1em; }
+    .pin-toggle {
+      position: absolute;
+      right: 8px;
+      top: 50%;
+      transform: translateY(-50%);
+      border: 0;
+      background: transparent;
+      color: #6e6265;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 9px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    .pin-toggle:hover { background: rgba(23, 19, 20, 0.06); color: #171314; }
+    input[type="checkbox"] { accent-color: #6f1a22; width: 16px; height: 16px; cursor: pointer; }
+
+    /* Buttons */
+    .btn-claret {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 0;
+      border-radius: 999px;
+      padding: 11px 20px;
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #ffffff;
+      background: linear-gradient(135deg, #6f1a22, #8c222d);
+      box-shadow: 0 12px 24px -10px rgba(111, 26, 34, 0.55);
+      cursor: pointer;
+      transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    .btn-claret:hover { opacity: 0.94; }
+    .btn-claret:active { transform: scale(0.985); }
+    .btn-claret:disabled { opacity: 0.55; cursor: not-allowed; }
+
+    .btn-soft {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: #faf8f6;
+      color: #171314;
+      border: 1.5px solid #d8ceca;
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: border-color 0.15s ease, color 0.15s ease, background-color 0.15s ease;
+    }
+    .btn-soft:hover { background: #ffffff; border-color: #6f1a22; color: #6f1a22; }
+
+    .btn-danger {
+      background: #fef2f2;
+      color: #b91c1c;
+      border: 1.5px solid #fecaca;
+      border-radius: 999px;
+      padding: 7px 14px;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-danger:hover { border-color: #b91c1c; }
+
+    .btn-link {
+      border: 0;
+      background: transparent;
+      color: #6f1a22;
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      padding: 0;
+    }
+    .btn-link:hover { text-decoration: underline; }
+
+    .btn-circle {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      background: #ffffff;
+      color: #171314;
+      border: 1.5px solid #d8ceca;
+      font-size: 18px;
+      font-weight: 700;
+      line-height: 1;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+    }
+    .btn-circle:hover { border-color: #6f1a22; color: #6f1a22; }
+    .btn-circle-lg { width: 44px; height: 44px; font-size: 22px; }
+    .w-full { width: 100%; }
+
+    /* Pills & Segmented Controls */
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 999px; display: inline-block; }
+    .dot-green { background: #10b981; }
+    .dot-claret { background: #6f1a22; }
+    .dot-amber { background: #d97706; }
+    .dot-gold { background: #c9973b; }
+
+    .pill-ladies { background: #f9eff0; color: #6f1a22; border: 1px solid #eccfd2; }
+    .pill-mens { background: #f1eeec; color: #3a3133; border: 1px solid #dcd6d3; }
+    .pill-ready { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+    .pill-sent { background: #f9eff0; color: #6f1a22; border: 1px solid #e7c6ca; }
+    .pill-pending { background: #fffbeb; color: #8a5e00; border: 1px solid #ead39c; }
+    .pill-locked { background: #f1eeec; color: #4c4346; border: 1px solid #d8ceca; }
+
+    .seg-wrap {
+      display: inline-flex;
+      background: #faf8f6;
+      border: 1px solid #eae4e1;
+      border-radius: 999px;
+      padding: 3px;
+      gap: 3px;
+    }
+    .seg-btn {
+      border: 1px solid transparent;
+      background: transparent;
+      color: #6e6265;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    .seg-btn:hover { color: #171314; }
+    .seg-btn.active {
+      background: #ffffff;
+      color: #6f1a22;
+      border-color: #eae4e1;
+      box-shadow: 0 1px 4px rgba(20, 12, 14, 0.08);
+    }
+    .seg-btn-fill.active {
+      background: #6f1a22;
+      color: #ffffff;
+      border-color: #6f1a22;
+    }
+
+    /* Dietary +1 / -1 chips */
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chip-diet {
+      background: #faf8f6;
+      color: #171314;
+      border: 1px solid #d8ceca;
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip-diet:hover { background: #f9eff0; border-color: #6f1a22; color: #6f1a22; }
+    .chip-diet-active {
+      background: #f9eff0;
+      color: #6f1a22;
+      border: 1.5px solid #6f1a22;
+      border-radius: 999px;
+      padding: 5px 8px 5px 12px;
+      font-size: 12.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .chip-diet-inc {
+      border: 0;
+      background: transparent;
+      color: inherit;
+      font: inherit;
+      padding: 0;
+      cursor: pointer;
+    }
+    .chip-minus {
+      background: #ffffff;
+      color: #6f1a22;
+      border: 1px solid #d8b4b8;
+      border-radius: 999px;
+      width: 20px;
+      height: 20px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 800;
+      font-size: 13px;
+      line-height: 1;
+      cursor: pointer;
+    }
+    .chip-minus:hover { background: #6f1a22; color: #ffffff; border-color: #6f1a22; }
+
+    /* Table */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+    th {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #6e6265;
+      padding: 8px 10px 8px 0;
+      border-bottom: 2px solid #eae4e1;
+      white-space: nowrap;
+    }
+    td { padding: 10px 10px 10px 0; border-bottom: 1px solid #eae4e1; color: #171314; vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+
+    /* Modal */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(23, 19, 20, 0.5);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 0;
+    }
+    @media (min-width: 640px) {
+      .modal-backdrop { align-items: center; padding: 16px; }
+    }
+    .modal-sheet {
+      background: #ffffff;
+      color: #171314;
+      border: 1px solid #eae4e1;
+      border-radius: 24px 24px 0 0;
+      width: 100%;
+      max-width: 540px;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      box-shadow: 0 28px 64px -20px rgba(0, 0, 0, 0.35);
+    }
+    @media (min-width: 640px) {
+      .modal-sheet { border-radius: 24px; }
+    }
+    .modal-head {
+      padding: 18px 22px 14px;
+      border-bottom: 1px solid #eae4e1;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-tabs { padding: 12px 22px 2px; }
+    .modal-body { padding: 16px 22px 22px; overflow-y: auto; flex: 1 1 auto; }
+
+    .toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 80;
+      background: #171314;
+      color: #ffffff;
+      padding: 10px 18px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+      max-width: calc(100vw - 32px);
+      text-align: center;
+    }
+
+    .demo-banner {
+      background: #fffaf0;
+      border: 1px solid #e7d4a5;
+      color: #5c4414;
+      border-radius: 14px;
+      padding: 10px 14px;
+      font-size: 12.5px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .stat-group { display: flex; align-items: center; gap: 24px; flex-wrap: wrap; }
+    .stat-item .k { font-size: 12px; font-weight: 600; color: #6e6265; }
+    .stat-item .v { font-size: 20px; font-weight: 800; color: #171314; line-height: 1.2; }
+
+    .info-list { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; color: #4c4346; }
+    .info-list li { margin-bottom: 4px; }
+
+    details summary { list-style: none; cursor: pointer; font-size: 13px; font-weight: 700; color: #6f1a22; }
+    details summary::-webkit-details-marker { display: none; }
+
+    @media print {
+      body { background: #ffffff !important; }
+      .no-print { display: none !important; }
+      .shell { max-width: 100%; padding: 0; }
+      .card, .card-flat { box-shadow: none !important; border-color: #d4d4d4 !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PUBLIC CAPTAIN RSVP ROUTE (#rsvp=<token>) -->
+  <div id="viewRsvpPublic" class="hidden shell-narrow">
+    <div class="card">
+      <div class="hero hero-center stack-sm" style="align-items:center;">
+        <div class="crest-box crest-box-lg">
+          <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
+        </div>
+        <span id="pubBadge" class="hero-pill">Teas RSVP</span>
+        <h1 id="pubTitle" class="fs-xl fw-800 tight t-white">Loading fixture&hellip;</h1>
+        <p id="pubMeta" class="fs-xs fw-600 t-white-soft"></p>
+      </div>
+      <div id="pubBody" class="card-pad stack-md">
+        <p class="fs-sm t-mute text-center">Fetching your fixture details&hellip;</p>
+      </div>
+    </div>
+    <p class="text-center fs-xs t-mute" style="margin-top:16px;">Salisbury Hockey Club &middot; Matchday Teas</p>
+  </div>
+
+  <!-- COORDINATOR PIN GATE -->
+  <div id="viewPinGate" class="hidden shell-narrow">
+    <div class="card">
+      <div class="hero hero-center stack-sm" style="align-items:center;">
+        <div class="crest-box crest-box-lg">
+          <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
+        </div>
+        <span class="hero-pill">Coordinator Access</span>
+        <h1 class="fs-xl fw-800 tight t-white">Matchday Teas &amp; Umpires</h1>
+        <p class="fs-xs fw-600 t-white-soft">Salisbury Hockey Club</p>
+      </div>
+      <div class="card-pad stack-md">
+        <p class="fs-sm t-ink2 text-center">Enter the club coordinator PIN to view upcoming home fixtures, email opposition captains, and manage teas.</p>
+        <div id="pinError" class="hidden danger-box"></div>
+
+        <form id="pinForm" class="stack-sm">
+          <div>
+            <label for="pinInput" class="label" style="margin-bottom:6px;">Coordinator PIN</label>
+            <div class="input-wrap">
+              <input id="pinInput" type="password" class="input input-pin" placeholder="Enter PIN" autocomplete="current-password" required>
+              <button id="pinToggleBtn" type="button" class="pin-toggle">Show</button>
+            </div>
+          </div>
+          <label class="row fs-xs t-mute" style="cursor:pointer;">
+            <input id="pinRemember" type="checkbox" checked>
+            <span>Keep me signed in on this device</span>
+          </label>
+          <button id="pinSubmitBtn" type="submit" class="btn-claret w-full">Unlock</button>
+        </form>
+
+        <div id="setupDemoWrap" class="hidden divider-t stack-sm text-center">
+          <p class="fs-xs t-mute">Live sync endpoint isn’t connected yet. You can preview the layout immediately with live upcoming SHC home fixtures:</p>
+          <button id="enterDemoBtn" type="button" class="btn-soft w-full">Preview with Live SHC Fixtures</button>
+        </div>
+
+        <div class="divider-t text-center fs-xs t-mute">
+          Looking for club results &amp; stats?<br>
+          <a href="https://hockey.dave-hillier.co.uk" class="fw-700" style="text-decoration:none;">Visit hockey.dave-hillier.co.uk &#8599;</a>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN COORDINATOR APP -->
+  <div id="viewApp" class="hidden shell stack-lg">
+    <header class="no-print card">
+      <div class="hero">
+        <div class="row-between" style="gap:16px;">
+          <div class="row-nowrap">
+            <div class="crest-box">
+              <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
+            </div>
+            <div style="min-width:0;">
+              <span class="hero-pill">2026/27 Season</span>
+              <h1 class="fs-xl fw-800 tight t-white" style="margin-top:6px;">Matchday Teas &amp; Umpires</h1>
+              <p class="fs-xs fw-600 t-white-soft" style="margin-top:2px;">Salisbury Hockey Club</p>
+            </div>
+          </div>
+
+          <nav class="hero-nav" role="tablist" aria-label="Main views">
+            <button type="button" data-tab="saturday" class="tab-btn active">Saturday</button>
+            <button type="button" data-tab="club-email" class="tab-btn">Club Teas Email</button>
+            <button type="button" data-tab="captain" class="tab-btn">Captain Link</button>
+          </nav>
+        </div>
+      </div>
+    </header>
+
+    <div id="demoBanner" class="hidden no-print demo-banner">
+      <span><strong>Preview Mode</strong> &mdash; changes stay local until your private Sheet endpoint is connected in <code>config.js</code>.</span>
+      <button id="exitDemoBtn" type="button" class="btn-link">Exit preview</button>
+    </div>
+
+    <!-- TAB 1: SATURDAY -->
+    <section id="tab-saturday" class="stack-md">
+      <div class="card-flat">
+        <div class="row-between">
+          <div class="row">
+            <label for="matchdaySelect" class="label" style="margin:0;">Matchday</label>
+            <select id="matchdaySelect" class="input input-inline"></select>
+          </div>
+          <div id="summaryStats" class="stat-group"></div>
+        </div>
+        <div class="no-print divider-t row-between" style="margin-top:14px;">
+          <div class="row">
+            <button id="syncBtn" type="button" class="btn-soft">Sync Fixtures</button>
+            <button id="lockDayBtn" type="button" class="btn-soft">Lock Matchday</button>
+            <button id="addMatchBtn" type="button" class="btn-soft">+ Add Match</button>
+          </div>
+          <button id="signOutBtn" type="button" class="btn-link">Sign out</button>
+        </div>
+      </div>
+
+      <div id="tidworthStrip" class="hidden gold-box row-between">
+        <div class="row fs-sm fw-600 t-gold-dark">
+          <span class="dot dot-gold"></span>
+          <span id="tidworthStripText"></span>
+        </div>
+        <button id="openTidworthBtn" type="button" class="btn-link">View keys &amp; parking guide &rarr;</button>
+      </div>
+
+      <div id="fixtureList" class="stack-sm"></div>
+
+      <div class="row-between fs-xs t-mute" style="padding:4px 4px 0;">
+        <span>Click <strong class="t-ink2">Manage</strong> on any game to edit teas, email the opposition, set umpires, or copy links.</span>
+        <span id="footerAutoHint"></span>
+      </div>
+    </section>
+
+    <!-- TAB 2: CLUB TEAS EMAIL -->
+    <section id="tab-club-email" class="hidden stack-lg">
+      <div class="no-print card card-pad stack-md">
+        <div class="row-between" style="align-items:flex-start;">
+          <div>
+            <h2 class="fs-xl fw-800 tight t-ink">Automatic Club Teas Email</h2>
+            <p class="fs-sm t-ink2" style="margin-top:4px;">Sends the complete tea numbers, dietary requirements, and Tidworth picnic split to the club automatically.</p>
+          </div>
+          <span id="clubEmailBadge" class="pill pill-pending"><span class="dot dot-amber"></span>Email to be confirmed</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="stack-xs">
+            <label for="clubEmailInput" class="label">Club Recipient Email</label>
+            <input id="clubEmailInput" type="email" class="input" placeholder="To be confirmed (e.g. teas@salisburyhc...)">
+            <p class="fs-xs t-mute">Leave blank for now &mdash; confirm and add the club email whenever you’re ready.</p>
+          </div>
+          <div class="stack-xs">
+            <label for="coordEmailInput" class="label">Coordinator Reply-To Email</label>
+            <input id="coordEmailInput" type="email" class="input" placeholder="hello@dave-hillier.co.uk">
+            <p class="fs-xs t-mute">Replies from opposition captains and weekly pending alerts go here.</p>
+          </div>
+        </div>
+
+        <div class="soft-box stack-sm">
+          <label class="row fs-sm" style="cursor:pointer;">
+            <input id="optAutoClub" type="checkbox">
+            <span><strong class="t-ink">Auto-email club every Thursday at 18:00</strong></span>
+          </label>
+          <label class="row fs-sm" style="cursor:pointer;">
+            <input id="optLockAfter" type="checkbox">
+            <span><strong class="t-ink">Lock RSVP links automatically after Thursday’s club email</strong></span>
+          </label>
+          <label class="row fs-sm" style="cursor:pointer;">
+            <input id="optAutoNudge" type="checkbox">
+            <span><strong class="t-ink">Wednesday 17:00 auto-nudge</strong> <span class="fs-xs t-mute">(unconfirmed captains &amp; 1 polite opposition reminder)</span></span>
+          </label>
+          <label class="row fs-sm" style="cursor:pointer;">
+            <input id="optAutoTidworth" type="checkbox">
+            <span><strong class="t-ink">Thursday 09:00 Tidworth info email</strong> <span class="fs-xs t-mute">(only sent when a home game is at Tidworth)</span></span>
+          </label>
+        </div>
+
+        <div class="row">
+          <button id="saveSettingsBtn" type="button" class="btn-soft">Save Settings</button>
+          <button id="sendClubNowBtn" type="button" class="btn-claret">Send Club Teas Email Now</button>
+          <button id="copyWaBtn" type="button" class="btn-soft">Copy for WhatsApp</button>
+          <button id="printBtn" type="button" class="btn-soft">Print Sheet</button>
+        </div>
+      </div>
+
+      <div class="stack-sm">
+        <div class="no-print row-between fs-xs fw-700 t-mute" style="text-transform:uppercase;letter-spacing:0.06em;padding:0 4px;">
+          <span>Email Preview &mdash; What the Club Receives</span>
+          <span id="clubPreviewDate"></span>
+        </div>
+
+        <div class="card">
+          <div class="no-print meta-bar stack-xs">
+            <div><strong class="t-mute" style="display:inline-block;width:64px;">From:</strong> Salisbury Hockey Club &mdash; Matchday Teas</div>
+            <div><strong class="t-mute" style="display:inline-block;width:64px;">To:</strong> <span id="clubPreviewTo" class="fw-600 t-ink"></span></div>
+            <div><strong class="t-mute" style="display:inline-block;width:64px;">Subject:</strong> <span id="clubPreviewSubj" class="fw-700 t-ink"></span></div>
+          </div>
+
+          <div class="card-pad stack-md">
+            <div class="divider-b">
+              <div class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.08em;">Salisbury Hockey Club</div>
+              <h3 id="clubPreviewHeadline" class="fs-xl fw-800 tight t-ink" style="margin-top:2px;"></h3>
+            </div>
+
+            <div id="clubSplitTotals" class="grid-2"></div>
+            <div id="clubAllergyBox" class="gold-box stack-xs"></div>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Fixture</th>
+                    <th>Type</th>
+                    <th>Home</th>
+                    <th>Away</th>
+                    <th>Total &amp; Dietary</th>
+                  </tr>
+                </thead>
+                <tbody id="clubEmailBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CAPTAIN LINK PREVIEW -->
+    <section id="tab-captain" class="hidden">
+      <div style="max-width:440px;margin:0 auto;" class="stack-md">
+        <div class="card-flat stack-sm">
+          <div class="row-between">
+            <span class="label" style="margin:0;">Preview Captain Link</span>
+            <div class="seg-wrap">
+              <button id="capModeAwayBtn" type="button" class="seg-btn seg-btn-fill active">Away</button>
+              <button id="capModeHomeBtn" type="button" class="seg-btn seg-btn-fill">Home (SHC)</button>
+            </div>
+          </div>
+          <select id="capFixtureSelect" class="input fw-700 fs-xs" style="cursor:pointer;"></select>
+        </div>
+
+        <div class="card">
+          <div class="hero hero-center stack-sm" style="align-items:center;">
+            <div class="crest-box">
+              <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
+            </div>
+            <span id="capHeroBadge" class="hero-pill">Visiting Team Teas</span>
+            <h2 id="capHeroTitle" class="fs-xl fw-800 tight t-white"></h2>
+            <p id="capHeroMeta" class="fs-xs fw-600 t-white-soft"></p>
+          </div>
+          <div id="capSimBody" class="card-pad stack-md"></div>
+        </div>
+      </div>
+    </section>
+
+    <footer class="no-print text-center fs-xs t-mute" style="padding-top:8px;">
+      Salisbury Hockey Club &middot; Matchday Teas &amp; Umpires &middot; <a href="https://hockey.dave-hillier.co.uk" class="fw-700" style="text-decoration:none;">hockey.dave-hillier.co.uk</a>
+    </footer>
+  </div>
+
+  <!-- FIXTURE MANAGE MODAL -->
+  <div id="fixtureModal" class="hidden no-print modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="fxModalTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div id="fxModalSub" class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.06em;"></div>
+          <h2 id="fxModalTitle" class="fs-lg fw-800 tight t-ink" style="margin-top:2px;"></h2>
+        </div>
+        <button id="fxModalClose" type="button" class="btn-circle" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-tabs">
+        <div class="seg-wrap w-full" style="display:grid;grid-template-columns:repeat(4,1fr);">
+          <button type="button" data-mtab="teas" class="seg-btn active">Teas</button>
+          <button type="button" data-mtab="email" class="seg-btn">Email Opp</button>
+          <button type="button" data-mtab="umpires" class="seg-btn">Umpires</button>
+          <button type="button" data-mtab="links" class="seg-btn">Links</button>
+        </div>
+      </div>
+      <div class="modal-body stack-md">
+        <!-- Teas pane -->
+        <div id="mpane-teas" class="stack-md">
+          <div class="grid-2-keep">
+            <div class="soft-box stack-xs">
+              <div class="label">Home (SHC)</div>
+              <div class="row-between">
+                <button type="button" id="mHomeDec" class="btn-circle">&minus;</button>
+                <span id="mHomeVal" class="fs-xl fw-800 t-ink tabular">12</span>
+                <button type="button" id="mHomeInc" class="btn-circle">+</button>
+              </div>
+              <label class="row fs-xs t-ink2" style="cursor:pointer;">
+                <input id="mIncUmps" type="checkbox"> <span>+2 Umpires</span>
+              </label>
+            </div>
+            <div class="soft-box stack-xs">
+              <div class="label">Opposition</div>
+              <div class="row-between">
+                <button type="button" id="mAwayDec" class="btn-circle">&minus;</button>
+                <span id="mAwayVal" class="fs-xl fw-800 t-ink tabular">0</span>
+                <button type="button" id="mAwayInc" class="btn-circle">+</button>
+              </div>
+              <div id="mAwayHint" class="fs-xs t-mute"></div>
+            </div>
+          </div>
+
+          <div class="grid-2-keep">
+            <div class="stack-xs">
+              <label for="mVenueSel" class="label">Venue</label>
+              <select id="mVenueSel" class="input fs-sm">
+                <option value="skew_bridge">Skew Bridge</option>
+                <option value="tidworth">Tidworth Oval</option>
+                <option value="other">Other</option>
+              </select>
+            </div>
+            <div class="stack-xs">
+              <label for="mTeasModeSel" class="label">Teas</label>
+              <select id="mTeasModeSel" class="input fs-sm">
+                <option value="yes">Yes (Clubhouse)</option>
+                <option value="picnic">Yes Picnic (Tidworth)</option>
+                <option value="no">No Teas</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="stack-xs">
+            <div class="label">Dietary Requirements (Home &mdash; tap to add +1)</div>
+            <div id="mDietChips" class="chip-wrap"></div>
+            <div id="mDietSummary" class="fs-xs t-mute"></div>
+          </div>
+
+          <div class="stack-xs">
+            <label for="mHomeNotes" class="label">Allergies or Notes (Optional)</label>
+            <input id="mHomeNotes" type="text" class="input" placeholder="e.g. Specific food allergies or notes">
+          </div>
+
+          <div id="mKeyHolderWrap" class="hidden stack-xs">
+            <label for="mKeyHolder" class="label t-gold">Tidworth Key Holder</label>
+            <input id="mKeyHolder" type="text" class="input" placeholder="e.g. Dave H.">
+          </div>
+
+          <button id="mSaveTeasBtn" type="button" class="btn-claret w-full">Save &amp; Mark Home Confirmed</button>
+          <div id="mDeleteWrap" class="hidden divider-t text-center">
+            <button id="mDeleteBtn" type="button" class="btn-danger">Delete Custom Match</button>
+          </div>
+        </div>
+
+        <!-- Email Opposition pane -->
+        <div id="mpane-email" class="hidden stack-md">
+          <div class="stack-xs">
+            <label for="mOppEmail" class="label">Opposition Captain Email</label>
+            <input id="mOppEmail" type="email" class="input" placeholder="captain@club.example.uk">
+            <div id="mSavedChips" class="chip-wrap" style="margin-top:4px;"></div>
+          </div>
+          <div class="stack-xs">
+            <label for="mOppNote" class="label">Optional 1-Line Note</label>
+            <input id="mOppNote" type="text" class="input" placeholder="e.g. Looking forward to hosting you!">
+          </div>
+          <label class="soft-box row fs-xs t-ink2" style="cursor:pointer;">
+            <input id="mOppRemind" type="checkbox" checked>
+            <span><strong class="t-ink">Send 1 polite auto-reminder on Wednesday</strong> if they haven’t replied yet.</span>
+          </label>
+          <div class="stack-xs">
+            <button id="mTogglePrevBtn" type="button" class="btn-link" style="text-align:left;">Preview email they’ll receive &darr;</button>
+            <div id="mOppPreview" class="hidden soft-box stack-xs fs-xs t-ink2"></div>
+          </div>
+          <button id="mSendOppBtn" type="button" class="btn-claret w-full">Send Opposition Invite</button>
+        </div>
+
+        <!-- Umpires pane -->
+        <div id="mpane-umpires" class="hidden stack-md">
+          <div class="stack-xs">
+            <span class="label">Appointed By</span>
+            <div class="grid-2-keep">
+              <button id="mUmpShcBtn" type="button" class="seg-btn seg-btn-fill" style="border:1.5px solid #d8ceca;padding:10px;">SHC Club Umpires</button>
+              <button id="mUmpScBtn" type="button" class="seg-btn seg-btn-fill" style="border:1.5px solid #d8ceca;padding:10px;">SC Appointed</button>
+            </div>
+          </div>
+          <div class="stack-xs">
+            <label for="mUmpNames" class="label">Umpire Names</label>
+            <input id="mUmpNames" type="text" class="input" placeholder="e.g. Club Umpire 1, Club Umpire 2">
+          </div>
+          <button id="mSaveUmpsBtn" type="button" class="btn-claret w-full">Save Umpires</button>
+        </div>
+
+        <!-- Links pane -->
+        <div id="mpane-links" class="hidden stack-md">
+          <div class="soft-box stack-xs">
+            <div class="label">Home Captain RSVP Link</div>
+            <p class="fs-xs t-mute">Zero-login link for the SHC captain to confirm home numbers &amp; email the opposition.</p>
+            <div class="row" style="margin-top:4px;">
+              <button id="mCopyHomeLinkBtn" type="button" class="btn-soft">Copy Link</button>
+              <button id="mCopyHomeWaBtn" type="button" class="btn-claret" style="padding:7px 14px;font-size:12.5px;">Copy WhatsApp Message</button>
+            </div>
+          </div>
+          <div class="soft-box stack-xs">
+            <div class="label">Opposition Captain RSVP Link</div>
+            <p class="fs-xs t-mute">Zero-login link scoped strictly to this match only (no other games or club info visible).</p>
+            <div class="row" style="margin-top:4px;">
+              <button id="mCopyAwayLinkBtn" type="button" class="btn-soft">Copy Link</button>
+              <button id="mCopyAwayWaBtn" type="button" class="btn-claret" style="padding:7px 14px;font-size:12.5px;">Copy WhatsApp Message</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADD CUSTOM MATCH MODAL -->
+  <div id="addMatchModal" class="hidden no-print modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="addTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.06em;">Manual Entry</div>
+          <h2 id="addTitle" class="fs-lg fw-800 tight t-ink" style="margin-top:2px;">Add Home Match / Friendly</h2>
+        </div>
+        <button id="addCloseBtn" type="button" class="btn-circle" aria-label="Close">&times;</button>
+      </div>
+      <form id="addMatchForm" class="modal-body stack-sm">
+        <div class="grid-2-keep">
+          <div class="stack-xs">
+            <label for="addDate" class="label">Date</label>
+            <input id="addDate" type="date" class="input" required>
+          </div>
+          <div class="stack-xs">
+            <label for="addTime" class="label">Pushback</label>
+            <input id="addTime" type="text" class="input" placeholder="14:00" required>
+          </div>
+        </div>
+        <div class="grid-2-keep">
+          <div class="stack-xs">
+            <label for="addSection" class="label">Section</label>
+            <select id="addSection" class="input">
+              <option value="women">Ladies</option>
+              <option value="men">Men’s</option>
+            </select>
+          </div>
+          <div class="stack-xs">
+            <label for="addVenue" class="label">Venue</label>
+            <select id="addVenue" class="input">
+              <option value="skew_bridge">Skew Bridge</option>
+              <option value="tidworth">Tidworth Oval (Picnic)</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid-2-keep">
+          <div class="stack-xs">
+            <label for="addHome" class="label">Home Team (SHC)</label>
+            <input id="addHome" type="text" class="input" placeholder="e.g. Ladies 3s" required>
+          </div>
+          <div class="stack-xs">
+            <label for="addAway" class="label">Opposition</label>
+            <input id="addAway" type="text" class="input" placeholder="e.g. Bath Buccaneers" required>
+          </div>
+        </div>
+        <button type="submit" class="btn-claret w-full" style="margin-top:8px;">Add Match</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- TIDWORTH GUIDE MODAL (INFO ONLY) -->
+  <div id="tidworthModal" class="hidden no-print modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="twTitle">
+    <div class="modal-sheet">
+      <div class="modal-head">
+        <div>
+          <div class="fs-xs fw-700 t-gold" style="text-transform:uppercase;letter-spacing:0.06em;">Tidworth Oval Guide</div>
+          <h2 id="twTitle" class="fs-lg fw-800 tight t-ink" style="margin-top:2px;">Keys, Parking &amp; Picnic Teas</h2>
+        </div>
+        <button id="twCloseBtn" type="button" class="btn-circle" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body stack-sm fs-sm t-ink2">
+        <div class="soft-box stack-xs">
+          <div class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.06em;">1. Collect Keys</div>
+          <div class="fw-700 t-ink">Tidworth Leisure Centre, Nadder Road (SP9 7QN)</div>
+          <div class="fs-xs">Astroturf key (<strong>No. 3 or 4, blue tag</strong>) &middot; Oval changing rooms (<strong>No. 12 bunch, blue tag</strong>)</div>
+          <div class="fs-xs">24h Helpdesk if missing: <a href="tel:01980885103" class="fw-700">01980 885103</a> (Oval <code>AT A 011</code> &middot; Astro <code>TX S 013</code>)</div>
+        </div>
+        <div class="soft-box stack-xs">
+          <div class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.06em;">2. Pitch &amp; Parking</div>
+          <div class="fw-700 t-ink">Tidworth Oval, 3 Hampshire Cross (SP9 7SG)</div>
+          <div class="fs-xs">Gate What3Words: <a href="https://w3w.co/caressing.aviators.badly" target="_blank" rel="noopener noreferrer" class="fw-700">///caressing.aviators.badly</a></div>
+          <div class="fs-xs">Players-only Oval car park (lock gate after entry). Overflow parking outside Tidworth Barracks past the 3G Astro.</div>
+        </div>
+        <div class="gold-box stack-xs">
+          <div class="fs-xs fw-700 t-gold" style="text-transform:uppercase;letter-spacing:0.06em;">3. Picnic Teas</div>
+          <div class="fw-700 t-ink">Clarendon Social Club (SP9 7QA)</div>
+          <div class="fs-xs t-gold-dark">Free use for SHC &mdash; please encourage players to buy drinks at the bar.</div>
+        </div>
+        <div class="soft-box">
+          <div class="fs-xs fw-700 t-claret" style="text-transform:uppercase;letter-spacing:0.06em;">4. On Arrival &amp; Lock-Up</div>
+          <ul class="info-list">
+            <li>Open the Oval car park gate for players, then lock it once cars are in.</li>
+            <li>Unlock the pedestrian gate connecting the Oval to the Astro.</li>
+            <li>No alarm &amp; hot water is automatic.</li>
+            <li>Paper towels only in indoor bins; all other rubbish goes in outside Biffa bins.</li>
+            <li>Lock up after play and return both key sets to Leisure Centre reception (or security if closed).</li>
+          </ul>
+        </div>
+        <button id="copyTwBtn" type="button" class="btn-claret w-full">Copy Briefing for WhatsApp</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="hidden no-print toast"></div>
+
+  <script>
+    (function () {
+      var CFG = window.SHC_TEAS_CONFIG || {};
+      var API_URL = String(CFG.apiUrl || "").trim();
+      var SITE_URL = String(CFG.siteUrl || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+      var STATS_URL = String(CFG.statsUrl || "https://hockey.dave-hillier.co.uk/data/stats.json");
+      var PIN_STORAGE_KEY = "shc_teas_pin_v1";
+
+      var DIET_CHIPS = [
+        { label: "Vegetarian", key: "veg" },
+        { label: "Vegan", key: "vegan" },
+        { label: "Gluten-free", key: "gf" },
+        { label: "Dairy-free", key: "df" }
+      ];
+
+      var state = {
+        mode: "pin", // "pin" | "app" | "rsvp"
+        demoMode: false,
+        pin: "",
+        fixtures: [],
+        contacts: [],
+        settings: {
+          CLUB_TEAS_EMAIL: "",
+          AUTO_SEND_CLUB_THU: true,
+          AUTO_NUDGE_WED: true,
+          AUTO_TIDWORTH_THU: true,
+          LOCK_AFTER_CLUB_EMAIL: true,
+          COORDINATOR_EMAIL: "hello@dave-hillier.co.uk"
+        },
+        selectedDate: "",
+        activeTab: "saturday",
+        modalFixtureId: null,
+        modalTab: "teas",
+        modalDraft: null,
+        capFixtureId: "",
+        capMode: "away",
+        capDraft: null,
+        pubRsvp: null,
+        pubDraft: null
+      };
+
+      /* ---------- Utilities ---------- */
+      function esc(s) {
+        return String(s == null ? "" : s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;")
+          .replace(/'/g, "&#39;");
+      }
+
+      function toast(msg) {
+        var el = document.getElementById("toast");
+        el.textContent = msg;
+        el.classList.remove("hidden");
+        clearTimeout(window.__shcToast);
+        window.__shcToast = setTimeout(function () { el.classList.add("hidden"); }, 3000);
+      }
+
+      function copyText(text, label) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(
+            function () { toast(label + " copied"); },
+            function () { toast("Copy blocked — please copy manually"); }
+          );
+        } else {
+          toast("Clipboard unavailable");
+        }
+      }
+
+      function formatShcTeam(rawName, section) {
+        var name = String(rawName || "").trim();
+        var lower = name.toLowerCase();
+        if (lower.indexOf("stroller") !== -1) return "Strollers";
+        if (lower.indexOf("strider") !== -1) return "Striders";
+        var m = name.match(/^Salisbury\s+(\d+)\b/i);
+        if (m) return section === "women" ? ("Ladies " + m[1] + "s") : ("Men\u2019s " + m[1] + "s");
+        return name;
+      }
+
+      function formatDayLabel(iso) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
+        var p = iso.split("-");
+        var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+        var n = Number(p[2]);
+        var suf = (n >= 11 && n <= 13) ? "th" : (n % 10 === 1 ? "st" : n % 10 === 2 ? "nd" : n % 10 === 3 ? "rd" : "th");
+        var wd = d.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+        var my = d.toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" });
+        return wd + " " + n + suf + " " + my;
+      }
+
+      function formatShortDate(iso) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
+        var p = iso.split("-");
+        var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+        return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+      }
+
+      function homeTotal(fx) { return fx.teasMode === "no" ? 0 : (Number(fx.homePlayers) || 0) + (fx.includeUmpires ? 2 : 0); }
+      function awayTotal(fx) { return fx.teasMode === "no" ? 0 : (Number(fx.awayPlayers) || 0); }
+      function combinedDiet(fx) {
+        var notes = [fx.homeNotes, fx.awayNotes].map(function (s) { return String(s || "").trim(); }).filter(Boolean).join("; ");
+        return {
+          veg: (Number(fx.homeVeg) || 0) + (Number(fx.awayVeg) || 0),
+          vegan: (Number(fx.homeVegan) || 0) + (Number(fx.awayVegan) || 0),
+          gf: (Number(fx.homeGf) || 0) + (Number(fx.awayGf) || 0),
+          df: (Number(fx.homeDf) || 0) + (Number(fx.awayDf) || 0),
+          notes: notes
+        };
+      }
+      function dietShort(d) {
+        var parts = [];
+        if (d.veg) parts.push(d.veg + " Veg");
+        if (d.vegan) parts.push(d.vegan + " Vegan");
+        if (d.gf) parts.push(d.gf + " GF");
+        if (d.df) parts.push(d.df + " DF");
+        if (d.notes) parts.push(d.notes);
+        return parts.length ? parts.join(", ") : "Standard";
+      }
+      function dietSummaryLine(total, diet) {
+        var special = (diet.veg || 0) + (diet.vegan || 0) + (diet.gf || 0) + (diet.df || 0);
+        var std = Math.max(0, total - special);
+        var parts = [std + " Standard"];
+        DIET_CHIPS.forEach(function (c) {
+          var n = diet[c.key] || 0;
+          if (n > 0) parts.push(n + " " + c.label);
+        });
+        return parts.join(" · ");
+      }
+
+      function renderDietChips(containerId, summaryId, diet, maxTotal, onChange) {
+        var box = document.getElementById(containerId);
+        box.innerHTML = DIET_CHIPS.map(function (c) {
+          var count = diet[c.key] || 0;
+          if (count === 0) {
+            return '<button type="button" data-dinc="' + c.key + '" class="chip-diet">+ ' + c.label + '</button>';
+          }
+          return '<span class="chip-diet-active">' +
+            '<button type="button" data-dinc="' + c.key + '" class="chip-diet-inc" aria-label="Add one more ' + c.label + '">' + c.label + ' &middot; ' + count + '</button>' +
+            '<button type="button" data-ddec="' + c.key + '" class="chip-minus" aria-label="Remove one ' + c.label + '">&minus;</button>' +
+          '</span>';
+        }).join("");
+        document.getElementById(summaryId).textContent = dietSummaryLine(maxTotal, diet);
+
+        box.querySelectorAll("[data-dinc]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var k = btn.getAttribute("data-dinc");
+            diet[k] = Math.min(maxTotal, (diet[k] || 0) + 1);
+            onChange();
+          });
+        });
+        box.querySelectorAll("[data-ddec]").forEach(function (btn) {
+          btn.addEventListener("click", function (e) {
+            e.stopPropagation();
+            var k = btn.getAttribute("data-ddec");
+            diet[k] = Math.max(0, (diet[k] || 0) - 1);
+            onChange();
+          });
+        });
+      }
+
+      function getDates() {
+        var seen = {};
+        state.fixtures.forEach(function (f) { if (f.matchdayDate) seen[f.matchdayDate] = true; });
+        return Object.keys(seen).sort();
+      }
+      function dayFixtures() {
+        return state.fixtures
+          .filter(function (f) { return f.matchdayDate === state.selectedDate; })
+          .sort(function (a, b) { return a.time.localeCompare(b.time); });
+      }
+      function ensureSelectedDate() {
+        var dates = getDates();
+        if (!dates.length) { state.selectedDate = ""; return; }
+        if (dates.indexOf(state.selectedDate) === -1) state.selectedDate = dates[0];
+      }
+
+      /* ---------- API calls (text/plain skips CORS preflight for Apps Script) ---------- */
+      function apiPost(payload) {
+        return fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "text/plain;charset=utf-8" },
+          body: JSON.stringify(payload)
+        }).then(function (r) { return r.json(); });
+      }
+
+      function apiGet(params) {
+        var qs = Object.keys(params).map(function (k) {
+          return encodeURIComponent(k) + "=" + encodeURIComponent(params[k]);
+        }).join("&");
+        return fetch(API_URL + (API_URL.indexOf("?") === -1 ? "?" : "&") + qs).then(function (r) { return r.json(); });
+      }
+
+      function applyDashboard(res) {
+        if (res.fixtures) state.fixtures = res.fixtures;
+        if (res.settings) state.settings = Object.assign({}, state.settings, res.settings);
+        if (res.contacts) state.contacts = res.contacts;
+        ensureSelectedDate();
+        renderAll();
+      }
+
+      /* ---------- Demo mode loader (reads live stats.json when apiUrl blank) ---------- */
+      function buildDemoFixturesFromStats(data) {
+        var up = (data && data.fixtures && data.fixtures.upcoming) ? data.fixtures.upcoming : [];
+        return up.filter(function (g) { return !!g.homeUs; }).map(function (g, i) {
+          var sec = g.section === "women" ? "women" : "men";
+          var homeName = formatShcTeam(g.homeTeam, sec);
+          var awayName = g.awayUs ? formatShcTeam(g.awayTeam, sec) : String(g.awayTeam || "");
+          var isTw = String(g.venue || "").toLowerCase().indexOf("tidworth") !== -1;
+          var isSc = homeName === "Ladies 1s" || homeName === "Ladies 2s" || homeName === "Men\u2019s 1s";
+          return {
+            fixtureId: g.id || ("demo-" + i),
+            matchdayDate: String(g.date || "").slice(0, 10),
+            matchdayLabel: formatDayLabel(String(g.date || "").slice(0, 10)),
+            time: (!g.time || g.time === "00:00") ? "TBC" : g.time,
+            section: sec,
+            homeTeam: homeName,
+            awayTeam: awayName,
+            isDerby: !!(g.homeUs && g.awayUs),
+            division: g.division || "",
+            venue: isTw ? "tidworth" : "skew_bridge",
+            venueLabel: isTw ? "Tidworth Oval" : "Skew Bridge",
+            teasMode: isTw ? "picnic" : "yes",
+            homePlayers: 12,
+            includeUmpires: true,
+            homeVeg: 0, homeVegan: 0, homeGf: 0, homeDf: 0, homeNotes: "",
+            homeConfirmed: false,
+            awayPlayers: 0, awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
+            awayConfirmed: false,
+            awayEmail: "", inviteSentAt: "", inviteCount: 0, autoRemind: true,
+            umpSource: isSc ? "sc" : "shc",
+            umpires: isSc ? "SC appointed" : "TBC",
+            keyHolder: "",
+            homeToken: "demohome" + String(i).padStart(2, "0"),
+            awayToken: "demoaway" + String(i).padStart(2, "0"),
+            locked: false
+          };
+        });
+      }
+
+      function enterDemoMode() {
+        state.demoMode = true;
+        document.getElementById("demoBanner").classList.remove("hidden");
+        showView("app");
+        toast("Loading upcoming SHC fixtures…");
+        fetch(STATS_URL)
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            state.fixtures = buildDemoFixturesFromStats(data);
+            ensureSelectedDate();
+            renderAll();
+            toast("Preview loaded from live SHC fixtures");
+          })
+          .catch(function () {
+            state.fixtures = [{
+              fixtureId: "sample-1", matchdayDate: "2027-01-16", matchdayLabel: "Saturday 16th January 2027",
+              time: "12:00", section: "men", homeTeam: "Men\u2019s 3s", awayTeam: "Fareham 4", isDerby: false,
+              venue: "tidworth", venueLabel: "Tidworth Oval", teasMode: "picnic",
+              homePlayers: 12, includeUmpires: true, homeVeg: 1, homeVegan: 0, homeGf: 0, homeDf: 0, homeNotes: "",
+              homeConfirmed: true, awayPlayers: 12, awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
+              awayConfirmed: false, awayEmail: "", inviteSentAt: "", inviteCount: 0, autoRemind: true,
+              umpSource: "shc", umpires: "TBC", keyHolder: "", homeToken: "demohome00", awayToken: "demoaway00", locked: false
+            }];
+            ensureSelectedDate();
+            renderAll();
+            toast("Offline preview loaded");
+          });
+      }
+
+      /* ---------- View switching ---------- */
+      function showView(mode) {
+        state.mode = mode;
+        document.getElementById("viewRsvpPublic").classList.toggle("hidden", mode !== "rsvp");
+        document.getElementById("viewPinGate").classList.toggle("hidden", mode !== "pin");
+        document.getElementById("viewApp").classList.toggle("hidden", mode !== "app");
+      }
+
+      function setTab(tab) {
+        state.activeTab = tab;
+        ["saturday", "club-email", "captain"].forEach(function (id) {
+          document.getElementById("tab-" + id).classList.toggle("hidden", id !== tab);
+        });
+        document.querySelectorAll(".tab-btn").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-tab") === tab);
+        });
+        renderAll();
+      }
+
+      /* ---------- Public RSVP View (#rsvp=<token>) ---------- */
+      function loadPublicRsvp(token) {
+        showView("rsvp");
+        if (!API_URL) {
+          document.getElementById("pubTitle").textContent = "Not Connected Yet";
+          document.getElementById("pubBody").innerHTML = '<div class="danger-box">This teas site has not been connected to its spreadsheet yet. Please check back soon.</div>';
+          return;
+        }
+        apiGet({ action: "rsvp", token: token })
+          .then(function (res) {
+            if (!res.ok || !res.rsvp) {
+              document.getElementById("pubTitle").textContent = "Link Not Found";
+              document.getElementById("pubMeta").textContent = "";
+              document.getElementById("pubBody").innerHTML = '<div class="danger-box">' + esc(res.error || "This RSVP link is invalid or expired.") + '</div>';
+              return;
+            }
+            state.pubRsvp = res.rsvp;
+            state.pubRsvp.token = token;
+            state.pubDraft = {
+              players: res.rsvp.players,
+              includeUmpires: !!res.rsvp.includeUmpires,
+              diet: Object.assign({ veg: 0, vegan: 0, gf: 0, df: 0, notes: "" }, res.rsvp.diet || {}),
+              keyHolder: res.rsvp.keyHolder || ""
+            };
+            renderPublicRsvp();
+          })
+          .catch(function () {
+            document.getElementById("pubTitle").textContent = "Connection Issue";
+            document.getElementById("pubBody").innerHTML = '<div class="danger-box">Could not load your fixture right now. Please refresh and try again.</div>';
+          });
+      }
+
+      function renderPublicRsvp() {
+        var r = state.pubRsvp;
+        var d = state.pubDraft;
+        var isHome = r.side === "home";
+        document.getElementById("pubBadge").textContent = isHome ? "SHC Captain Confirm" : "Visiting Team Teas";
+        document.getElementById("pubTitle").textContent = r.homeTeam + " v " + r.awayTeam;
+        document.getElementById("pubMeta").textContent = formatShortDate(r.matchdayDate) + " · " + r.time + " · " + r.venueLabel;
+
+        var body = document.getElementById("pubBody");
+        if (r.locked) {
+          body.innerHTML =
+            '<div class="gold-box stack-xs">' +
+              '<div class="fw-700 t-ink">Numbers Locked for Saturday</div>' +
+              '<p class="fs-xs t-gold-dark">Teas numbers have already been sent to the club. Please contact the SHC captain directly for any late changes.</p>' +
+            '</div>';
+          return;
+        }
+
+        var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        body.innerHTML =
+          (r.venue === "tidworth"
+            ? '<div class="gold-box fs-xs fw-600 t-gold-dark">This match is at <strong>Tidworth Oval (SP9 7SG)</strong> with <strong>Picnic Teas</strong> at <strong>Clarendon Social Club (SP9 7QA)</strong>.</div>'
+            : '<div class="soft-box fs-xs t-ink2">Post-match teas served at <strong>Skew Bridge Clubhouse (SP2 9NY)</strong>.</div>') +
+          '<div class="text-center stack-xs">' +
+            '<div class="label">How many players staying for teas?</div>' +
+            '<div class="row" style="justify-content:center;gap:16px;">' +
+              '<button id="pubDec" type="button" class="btn-circle btn-circle-lg">&minus;</button>' +
+              '<span id="pubCount" class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
+              '<button id="pubInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
+            '</div>' +
+            (isHome
+              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="pubUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
+              : '') +
+          '</div>' +
+          '<div class="stack-xs">' +
+            '<div class="label">Dietary Requirements (tap to add +1)</div>' +
+            '<div id="pubDietChips" class="chip-wrap"></div>' +
+            '<div id="pubDietSummary" class="fs-xs t-mute"></div>' +
+          '</div>' +
+          '<div class="stack-xs">' +
+            '<label for="pubNotes" class="label">Allergies or Notes (Optional)</label>' +
+            '<input id="pubNotes" type="text" class="input" placeholder="e.g. Specific food allergies or notes" value="' + esc(d.diet.notes) + '">' +
+          '</div>' +
+          (isHome && r.venue === "tidworth"
+            ? '<div class="stack-xs"><label for="pubKeys" class="label t-gold">Tidworth Key Holder</label><input id="pubKeys" type="text" class="input" placeholder="Who is collecting the blue-tag keys?" value="' + esc(d.keyHolder) + '"></div>'
+            : '') +
+          '<div class="stack-xs">' +
+            '<button id="pubSubmit" type="button" class="btn-claret w-full">Confirm ' + tot + ' Teas</button>' +
+            '<p class="text-center fs-xs t-mute">' + (r.confirmed ? "Already confirmed — tap again to update." : "No login required · Takes 5 seconds.") + '</p>' +
+          '</div>' +
+          (isHome
+            ? '<details class="divider-t" ' + (r.awayEmail && !r.awayConfirmed ? '' : '') + '>' +
+                '<summary>Need to invite the opposition captain?</summary>' +
+                '<div class="stack-xs" style="margin-top:10px;">' +
+                  (r.awayInviteSentAt ? '<div class="fs-xs t-claret fw-600">Invite already sent (' + esc(r.awayInviteSentAt) + ')</div>' : '') +
+                  '<input id="pubOppEmail" type="email" class="input fs-sm" placeholder="opp.captain@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
+                  '<button id="pubSendOpp" type="button" class="btn-soft w-full">Email Opposition RSVP Link</button>' +
+                '</div>' +
+              '</details>'
+            : '');
+
+        renderDietChips("pubDietChips", "pubDietSummary", d.diet, tot, renderPublicRsvp);
+        document.getElementById("pubDec").addEventListener("click", function () { d.players = Math.max(0, d.players - 1); renderPublicRsvp(); });
+        document.getElementById("pubInc").addEventListener("click", function () { d.players = Math.min(30, d.players + 1); renderPublicRsvp(); });
+        if (isHome) {
+          document.getElementById("pubUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderPublicRsvp(); });
+          var keysEl = document.getElementById("pubKeys");
+          if (keysEl) keysEl.addEventListener("input", function (e) { d.keyHolder = e.target.value; });
+          document.getElementById("pubSendOpp").addEventListener("click", function () {
+            var em = document.getElementById("pubOppEmail").value.trim();
+            if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+            var btn = document.getElementById("pubSendOpp");
+            btn.disabled = true; btn.textContent = "Sending…";
+            apiPost({ action: "sendOppositionEmail", token: r.token, email: em, autoRemind: true })
+              .then(function (res) {
+                if (!res.ok) { toast(res.error || "Could not send invite"); btn.disabled = false; btn.textContent = "Email Opposition RSVP Link"; return; }
+                state.pubRsvp = res.rsvp; state.pubRsvp.token = r.token;
+                toast(res.message || "Invite sent!");
+                renderPublicRsvp();
+              })
+              .catch(function () { toast("Network error"); btn.disabled = false; btn.textContent = "Email Opposition RSVP Link"; });
+          });
+        }
+        document.getElementById("pubNotes").addEventListener("input", function (e) { d.diet.notes = e.target.value; });
+        document.getElementById("pubSubmit").addEventListener("click", function () {
+          var btn = document.getElementById("pubSubmit");
+          btn.disabled = true; btn.textContent = "Saving…";
+          apiPost({
+            action: "submitRsvp",
+            token: r.token,
+            players: d.players,
+            includeUmpires: d.includeUmpires,
+            diet: d.diet,
+            keyHolder: d.keyHolder
+          }).then(function (res) {
+            if (!res.ok) { toast(res.error || "Could not save"); btn.disabled = false; renderPublicRsvp(); return; }
+            state.pubRsvp = res.rsvp; state.pubRsvp.token = r.token;
+            toast("Confirmed! Thanks.");
+            renderPublicRsvp();
+          }).catch(function () { toast("Network error"); btn.disabled = false; renderPublicRsvp(); });
+        });
+      }
+
+      /* ---------- Render Coordinator Tabs ---------- */
+      function renderSaturday() {
+        var dates = getDates();
+        var sel = document.getElementById("matchdaySelect");
+        if (!dates.length) {
+          sel.innerHTML = '<option value="">No upcoming home fixtures</option>';
+          document.getElementById("summaryStats").innerHTML = "";
+          document.getElementById("tidworthStrip").classList.add("hidden");
+          document.getElementById("fixtureList").innerHTML = '<div class="card-flat text-center t-mute fs-sm">No upcoming home fixtures found yet. Tap <strong>Sync Fixtures</strong> or <strong>+ Add Match</strong>.</div>';
+          return;
+        }
+        sel.innerHTML = dates.map(function (dt) {
+          return '<option value="' + dt + '" ' + (dt === state.selectedDate ? "selected" : "") + '>' + formatShortDate(dt) + '</option>';
+        }).join("");
+
+        var fxs = dayFixtures();
+        var clubTot = 0, picTot = 0, readyCount = 0;
+        var allLocked = fxs.length > 0 && fxs.every(function (f) { return f.locked; });
+        var twFxs = [];
+        fxs.forEach(function (fx) {
+          var t = homeTotal(fx) + awayTotal(fx);
+          if (fx.teasMode === "picnic") picTot += t;
+          else if (fx.teasMode === "yes") clubTot += t;
+          if (fx.homeConfirmed && fx.awayConfirmed) readyCount++;
+          if (fx.venue === "tidworth") twFxs.push(fx);
+        });
+
+        document.getElementById("summaryStats").innerHTML =
+          '<div class="stat-item"><div class="k">Clubhouse Teas</div><div class="v">' + clubTot + '</div></div>' +
+          '<div class="stat-item"><div class="k">Tidworth Picnics</div><div class="v ' + (picTot ? "t-gold" : "t-dim") + '">' + picTot + '</div></div>' +
+          '<div class="stat-item"><div class="k">Status</div><div class="fs-sm fw-700 ' + (readyCount === fxs.length ? "t-green" : "t-claret") + '">' + readyCount + ' of ' + fxs.length + ' ready</div></div>';
+
+        var lockBtn = document.getElementById("lockDayBtn");
+        lockBtn.textContent = allLocked ? "Unlock Matchday" : "Lock Matchday";
+
+        var twStrip = document.getElementById("tidworthStrip");
+        twStrip.classList.toggle("hidden", twFxs.length === 0);
+        if (twFxs.length) {
+          document.getElementById("tidworthStripText").textContent =
+            "Tidworth Oval this Saturday: " + twFxs.map(function (f) { return f.homeTeam + " (" + f.time + ")"; }).join(", ") +
+            " — Picnic teas at Clarendon Social Club";
+        }
+
+        document.getElementById("fixtureList").innerHTML = fxs.map(function (fx) {
+          var h = homeTotal(fx), a = awayTotal(fx), tot = h + a;
+          var d = combinedDiet(fx);
+          var dTxt = dietShort(d);
+          var stClass = "pill-pending", stDot = "dot-amber", stLabel = "Pending";
+          if (fx.locked) { stClass = "pill-locked"; stDot = "dot-gold"; stLabel = "Locked"; }
+          else if (fx.homeConfirmed && fx.awayConfirmed) { stClass = "pill-ready"; stDot = "dot-green"; stLabel = "Ready"; }
+          else if (fx.inviteSentAt && !fx.awayConfirmed) { stClass = "pill-sent"; stDot = "dot-claret"; stLabel = "Invite sent"; }
+
+          var secPill = fx.section === "women"
+            ? '<span class="pill pill-ladies">Ladies</span>'
+            : '<span class="pill pill-mens">Men’s</span>';
+          var venueTxt = fx.venue === "tidworth"
+            ? '<span class="t-gold fw-600">Tidworth &middot; Picnic</span>'
+            : '<span class="t-mute">' + esc(fx.venueLabel) + '</span>';
+
+          return '<div class="card-flat fx-row">' +
+            '<div class="fx-time tabular">' + esc(fx.time) + '</div>' +
+            '<div class="fx-main stack-xs" style="gap:3px;">' +
+              '<div class="row" style="gap:8px;">' +
+                '<span class="fs-md fw-700 t-ink">' + esc(fx.homeTeam) + ' <span class="t-mute fw-600">v</span> ' + esc(fx.awayTeam) + '</span>' +
+                secPill +
+              '</div>' +
+              '<div class="fs-xs row" style="gap:6px;">' +
+                venueTxt + '<span class="t-dim">&middot;</span>' +
+                '<span class="t-mute">' + (fx.umpSource === "sc" ? "SC Appointed" : "SHC Umpires") + '</span>' +
+              '</div>' +
+            '</div>' +
+            '<div class="fx-counts">' +
+              '<div class="fs-sm fw-800 t-ink">' + tot + ' teas</div>' +
+              '<div class="fs-xs t-mute">' + h + ' Home &middot; ' + a + ' Away' +
+                (dTxt !== "Standard" ? ' &middot; <span class="t-gold fw-600">' + esc(dTxt) + '</span>' : '') +
+              '</div>' +
+            '</div>' +
+            '<div class="fx-actions">' +
+              '<span class="pill ' + stClass + '"><span class="dot ' + stDot + '"></span>' + stLabel + '</span>' +
+              '<button type="button" data-manage="' + esc(fx.fixtureId) + '" class="btn-soft">Manage</button>' +
+            '</div>' +
+          '</div>';
+        }).join("");
+
+        document.querySelectorAll("[data-manage]").forEach(function (btn) {
+          btn.addEventListener("click", function () { openFixtureModal(btn.getAttribute("data-manage"), "teas"); });
+        });
+
+        var em = String(state.settings.CLUB_TEAS_EMAIL || "").trim();
+        document.getElementById("footerAutoHint").innerHTML = em
+          ? 'Auto-emailing <strong class="t-ink2">' + esc(em) + '</strong> Thu 18:00'
+          : 'Club teas email: <span class="t-gold fw-600">to be confirmed</span>';
+      }
+
+      function renderClubEmail() {
+        var fxs = dayFixtures();
+        var s = state.settings;
+        var em = String(s.CLUB_TEAS_EMAIL || "").trim();
+        var badge = document.getElementById("clubEmailBadge");
+        if (em && em.indexOf("@") !== -1) {
+          badge.className = "pill pill-ready";
+          badge.innerHTML = '<span class="dot dot-green"></span>Configured';
+        } else {
+          badge.className = "pill pill-pending";
+          badge.innerHTML = '<span class="dot dot-amber"></span>Email to be confirmed';
+        }
+
+        var emIn = document.getElementById("clubEmailInput");
+        if (document.activeElement !== emIn) emIn.value = s.CLUB_TEAS_EMAIL || "";
+        var cIn = document.getElementById("coordEmailInput");
+        if (document.activeElement !== cIn) cIn.value = s.COORDINATOR_EMAIL || "";
+
+        document.getElementById("optAutoClub").checked = !!s.AUTO_SEND_CLUB_THU;
+        document.getElementById("optLockAfter").checked = !!s.LOCK_AFTER_CLUB_EMAIL;
+        document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
+        document.getElementById("optAutoTidworth").checked = !!s.AUTO_TIDWORTH_THU;
+
+        var dayLabel = state.selectedDate ? formatDayLabel(state.selectedDate) : "No matchday selected";
+        var shortD = state.selectedDate ? formatShortDate(state.selectedDate) : "";
+        document.getElementById("clubPreviewDate").textContent = shortD;
+        document.getElementById("clubPreviewTo").textContent = em || "Club email (to be confirmed later)";
+        document.getElementById("clubPreviewSubj").textContent = "SHC Matchday Teas — " + shortD + " (" + fxs.length + " home fixtures)";
+        document.getElementById("clubPreviewHeadline").textContent = dayLabel;
+
+        var club = { title: "Skew Bridge Clubhouse Teas", sub: "Main clubhouse bar", total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
+        var picnic = { title: "Tidworth Picnic Packs", sub: "Clarendon Social Club (SP9 7QA)", total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
+        var allergies = [];
+
+        fxs.forEach(function (fx) {
+          var b = fx.venue === "tidworth" ? picnic : club;
+          var d = combinedDiet(fx);
+          b.games++; b.total += homeTotal(fx) + awayTotal(fx);
+          b.veg += d.veg; b.vegan += d.vegan; b.gf += d.gf; b.df += d.df;
+          if (d.notes) allergies.push('<div><strong class="t-ink">' + esc(fx.time + " " + fx.homeTeam) + ':</strong> ' + esc(d.notes) + '</div>');
+        });
+
+        document.getElementById("clubSplitTotals").innerHTML = [club, picnic].map(function (b, idx) {
+          var std = Math.max(0, b.total - (b.veg + b.vegan + b.gf + b.df));
+          var boxCls = (idx === 1 && b.total) ? "gold-box" : "soft-box";
+          var valCls = (idx === 1 && b.total) ? "t-gold" : "t-claret";
+          return '<div class="' + boxCls + ' stack-xs">' +
+            '<div class="row-between" style="align-items:flex-start;">' +
+              '<div><div class="fw-700 fs-sm t-ink">' + b.title + '</div><div class="fs-xs t-mute">' + b.sub + ' &middot; ' + b.games + (b.games === 1 ? " game" : " games") + '</div></div>' +
+              '<div class="fs-2xl fw-800 ' + valCls + '" style="line-height:1;">' + b.total + '</div>' +
+            '</div>' +
+            '<div class="fs-xs t-ink2">' + std + ' Std &middot; ' + b.veg + ' Veg &middot; ' + b.vegan + ' Vegan &middot; ' + b.gf + ' GF &middot; ' + b.df + ' DF</div>' +
+          '</div>';
+        }).join("");
+
+        document.getElementById("clubAllergyBox").innerHTML =
+          '<div class="label t-gold">Allergies &amp; Special Requests</div>' +
+          '<div class="fs-sm t-gold-dark stack-xs" style="gap:4px;">' + (allergies.length ? allergies.join("") : "No special allergy notes recorded for this Saturday.") + '</div>';
+
+        document.getElementById("clubEmailBody").innerHTML = fxs.map(function (fx) {
+          var h = homeTotal(fx), a = awayTotal(fx), tot = h + a;
+          var typeCls = fx.teasMode === "picnic" ? "t-gold" : (fx.teasMode === "no" ? "t-mute" : "t-green");
+          return '<tr>' +
+            '<td class="fw-700">' + esc(fx.time) + '</td>' +
+            '<td class="fw-600">' + esc(fx.homeTeam + " v " + fx.awayTeam) + '</td>' +
+            '<td class="fs-xs fw-700 ' + typeCls + '">' + (fx.teasMode === "picnic" ? "PICNIC" : fx.teasMode.toUpperCase()) + '</td>' +
+            '<td>' + h + (fx.includeUmpires ? ' <span class="fs-xs t-mute">(+2u)</span>' : '') + '</td>' +
+            '<td>' + a + '</td>' +
+            '<td><strong>' + tot + '</strong> <span class="fs-xs t-mute">(' + esc(dietShort(combinedDiet(fx))) + ')</span></td>' +
+          '</tr>';
+        }).join("");
+      }
+
+      function loadCapSimDraft() {
+        var fxs = dayFixtures();
+        if (!fxs.length) { state.capDraft = null; return; }
+        var fx = fxs.find(function (f) { return f.fixtureId === state.capFixtureId; }) || fxs[0];
+        state.capFixtureId = fx.fixtureId;
+        state.capDraft = state.capMode === "home"
+          ? { players: fx.homePlayers, includeUmpires: fx.includeUmpires, diet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes } }
+          : { players: fx.awayPlayers || 12, includeUmpires: false, diet: { veg: fx.awayVeg, vegan: fx.awayVegan, gf: fx.awayGf, df: fx.awayDf, notes: fx.awayNotes } };
+      }
+
+      function renderCaptainSim() {
+        var fxs = dayFixtures();
+        var sel = document.getElementById("capFixtureSelect");
+        if (!fxs.length) {
+          sel.innerHTML = '<option value="">No fixtures</option>';
+          document.getElementById("capSimBody").innerHTML = '<p class="fs-sm t-mute text-center">No fixtures on this matchday.</p>';
+          return;
+        }
+        sel.innerHTML = fxs.map(function (f) {
+          return '<option value="' + esc(f.fixtureId) + '" ' + (f.fixtureId === state.capFixtureId ? "selected" : "") + '>' + esc(f.time + " · " + f.homeTeam + " v " + f.awayTeam) + '</option>';
+        }).join("");
+        if (!state.capDraft) loadCapSimDraft();
+        var fx = fxs.find(function (f) { return f.fixtureId === state.capFixtureId; }) || fxs[0];
+        var d = state.capDraft;
+        var isHome = state.capMode === "home";
+
+        document.getElementById("capModeAwayBtn").classList.toggle("active", !isHome);
+        document.getElementById("capModeHomeBtn").classList.toggle("active", isHome);
+        document.getElementById("capHeroBadge").textContent = isHome ? "SHC Captain Confirm" : "Visiting Team Teas";
+        document.getElementById("capHeroTitle").textContent = fx.homeTeam + " v " + fx.awayTeam;
+        document.getElementById("capHeroMeta").textContent = formatShortDate(fx.matchdayDate) + " · " + fx.time + " · " + fx.venueLabel;
+
+        var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        document.getElementById("capSimBody").innerHTML =
+          (fx.venue === "tidworth"
+            ? '<div class="gold-box fs-xs fw-600 t-gold-dark">Tidworth Oval (SP9 7SG) &middot; Picnic Teas at Clarendon Social Club (SP9 7QA).</div>'
+            : '') +
+          '<div class="text-center stack-xs">' +
+            '<div class="label">How many players staying for teas?</div>' +
+            '<div class="row" style="justify-content:center;gap:16px;">' +
+              '<button id="simDec" type="button" class="btn-circle btn-circle-lg">&minus;</button>' +
+              '<span class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
+              '<button id="simInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
+            '</div>' +
+            (isHome
+              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="simUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
+              : '') +
+          '</div>' +
+          '<div class="stack-xs">' +
+            '<div class="label">Dietary Requirements (tap to add +1)</div>' +
+            '<div id="simDietChips" class="chip-wrap"></div>' +
+            '<div id="simDietSummary" class="fs-xs t-mute"></div>' +
+          '</div>' +
+          '<div class="stack-xs">' +
+            '<label for="simNotes" class="label">Allergies or Notes (Optional)</label>' +
+            '<input id="simNotes" type="text" class="input" placeholder="e.g. Specific food allergies or notes" value="' + esc(d.diet.notes) + '">' +
+          '</div>' +
+          '<button id="simConfirm" type="button" class="btn-claret w-full">Confirm ' + tot + ' Teas</button>';
+
+        renderDietChips("simDietChips", "simDietSummary", d.diet, tot, renderCaptainSim);
+        document.getElementById("simDec").addEventListener("click", function () { d.players = Math.max(0, d.players - 1); renderCaptainSim(); });
+        document.getElementById("simInc").addEventListener("click", function () { d.players = Math.min(30, d.players + 1); renderCaptainSim(); });
+        if (isHome) document.getElementById("simUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderCaptainSim(); });
+        document.getElementById("simNotes").addEventListener("input", function (e) { d.diet.notes = e.target.value; });
+        document.getElementById("simConfirm").addEventListener("click", function () {
+          var patch = isHome
+            ? { fixtureId: fx.fixtureId, homePlayers: d.players, includeUmpires: d.includeUmpires, homeVeg: d.diet.veg, homeVegan: d.diet.vegan, homeGf: d.diet.gf, homeDf: d.diet.df, homeNotes: d.diet.notes, homeConfirmed: true }
+            : { fixtureId: fx.fixtureId, awayPlayers: d.players, awayVeg: d.diet.veg, awayVegan: d.diet.vegan, awayGf: d.diet.gf, awayDf: d.diet.df, awayNotes: d.diet.notes, awayConfirmed: true };
+          saveFixturePatch(patch, (isHome ? fx.homeTeam : fx.awayTeam) + " teas saved!");
+        });
+      }
+
+      /* ---------- Fixture Manage Modal ---------- */
+      function openFixtureModal(fid, tab) {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === fid; });
+        if (!fx) return;
+        state.modalFixtureId = fid;
+        state.modalTab = tab || "teas";
+        state.modalDraft = {
+          homePlayers: fx.homePlayers,
+          includeUmpires: fx.includeUmpires,
+          awayPlayers: fx.awayPlayers,
+          venue: fx.venue,
+          teasMode: fx.teasMode,
+          homeDiet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes },
+          keyHolder: fx.keyHolder || "",
+          awayEmail: fx.awayEmail || "",
+          oppNote: "",
+          autoRemind: fx.autoRemind !== false,
+          umpSource: fx.umpSource,
+          umpires: fx.umpires
+        };
+        document.getElementById("mOppPreview").classList.add("hidden");
+        document.getElementById("fixtureModal").classList.remove("hidden");
+        renderModal();
+      }
+
+      function closeFixtureModal() {
+        document.getElementById("fixtureModal").classList.add("hidden");
+        state.modalFixtureId = null;
+      }
+
+      function renderModal() {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (!fx || !state.modalDraft) return;
+        var d = state.modalDraft;
+
+        document.getElementById("fxModalSub").textContent = formatShortDate(fx.matchdayDate) + " · " + fx.time + " · " + fx.venueLabel;
+        document.getElementById("fxModalTitle").textContent = fx.homeTeam + " v " + fx.awayTeam;
+
+        document.querySelectorAll("[data-mtab]").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-mtab") === state.modalTab);
+        });
+        ["teas", "email", "umpires", "links"].forEach(function (k) {
+          document.getElementById("mpane-" + k).classList.toggle("hidden", k !== state.modalTab);
+        });
+
+        var hTot = d.homePlayers + (d.includeUmpires ? 2 : 0);
+        document.getElementById("mHomeVal").textContent = hTot;
+        document.getElementById("mIncUmps").checked = !!d.includeUmpires;
+        document.getElementById("mAwayVal").textContent = d.awayPlayers;
+        document.getElementById("mAwayHint").textContent = fx.awayConfirmed ? "Confirmed" : (fx.inviteSentAt ? ("Invite sent · " + fx.inviteSentAt) : "Not invited");
+        document.getElementById("mVenueSel").value = d.venue;
+        document.getElementById("mTeasModeSel").value = d.teasMode;
+        document.getElementById("mHomeNotes").value = d.homeDiet.notes || "";
+        document.getElementById("mKeyHolderWrap").classList.toggle("hidden", d.venue !== "tidworth");
+        document.getElementById("mKeyHolder").value = d.keyHolder;
+        document.getElementById("mDeleteWrap").classList.toggle("hidden", String(fx.fixtureId).indexOf("custom-") !== 0);
+
+        renderDietChips("mDietChips", "mDietSummary", d.homeDiet, hTot, renderModal);
+
+        // Email pane
+        var oppIn = document.getElementById("mOppEmail");
+        if (document.activeElement !== oppIn) oppIn.value = d.awayEmail;
+        document.getElementById("mOppRemind").checked = d.autoRemind;
+
+        var oppContacts = state.contacts.filter(function (c) { return c.type === "opposition"; }).slice(0, 8);
+        document.getElementById("mSavedChips").innerHTML = oppContacts.map(function (c, i) {
+          return '<button type="button" data-sc="' + i + '" class="chip-diet" style="padding:4px 10px;font-size:12px;">' + esc(c.teamName) + '</button>';
+        }).join("");
+        document.querySelectorAll("[data-sc]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var c = oppContacts[Number(btn.getAttribute("data-sc"))];
+            d.awayEmail = c.email;
+            document.getElementById("mOppEmail").value = c.email;
+            renderOppPreview(fx);
+          });
+        });
+        renderOppPreview(fx);
+
+        // Umpires pane
+        document.getElementById("mUmpShcBtn").classList.toggle("active", d.umpSource === "shc");
+        document.getElementById("mUmpScBtn").classList.toggle("active", d.umpSource === "sc");
+        document.getElementById("mUmpNames").value = d.umpires;
+      }
+
+      function renderOppPreview(fx) {
+        var d = state.modalDraft;
+        var venueLine = d.venue === "tidworth"
+          ? '<strong>Venue:</strong> Tidworth Oval (SP9 7SG) &middot; Parking W3W: ///caressing.aviators.badly<br><strong>Teas:</strong> Picnic Teas at Clarendon Social Club (SP9 7QA)'
+          : '<strong>Venue:</strong> Skew Bridge Clubhouse, Wilton Road (SP2 9NY)<br><strong>Teas:</strong> Served in the clubhouse bar after the match';
+        document.getElementById("mOppPreview").innerHTML =
+          '<div class="fw-700 t-claret">Subject: Salisbury HC Matchday &amp; Teas RSVP — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
+          '<div><strong>To:</strong> ' + esc(d.awayEmail || "opposition@club.example.uk") + '</div>' +
+          '<div>Hi there, looking forward to hosting ' + esc(fx.awayTeam) + ' v ' + esc(fx.homeTeam) + '.</div>' +
+          (d.oppNote.trim() ? '<div style="font-style:italic;">“' + esc(d.oppNote.trim()) + '”</div>' : '') +
+          '<div>' + venueLine + '</div>' +
+          '<div style="padding-top:4px;"><span class="pill" style="background:#6f1a22;color:#ffffff;">Confirm Your Teas (10 secs)</span></div>';
+      }
+
+      function saveFixturePatch(patch, okMsg) {
+        if (state.demoMode) {
+          var fx = state.fixtures.find(function (f) { return f.fixtureId === patch.fixtureId; });
+          if (fx) Object.assign(fx, patch);
+          toast((okMsg || "Saved") + " (preview)");
+          closeFixtureModal();
+          renderAll();
+          return;
+        }
+        apiPost({ action: "saveFixture", pin: state.pin, fixture: patch })
+          .then(function (res) {
+            if (!res.ok) { toast(res.error || "Could not save"); return; }
+            closeFixtureModal();
+            toast(okMsg || "Saved");
+            applyDashboard(res);
+          })
+          .catch(function () { toast("Network error while saving"); });
+      }
+
+      function renderAll() {
+        renderSaturday();
+        renderClubEmail();
+        renderCaptainSim();
+      }
+
+      /* ---------- WhatsApp builders ---------- */
+      function buildWhatsAppSheet() {
+        var fxs = dayFixtures();
+        var clubTot = 0, picTot = 0;
+        var lines = ["🏑 *Salisbury HC — " + formatDayLabel(state.selectedDate) + "*", ""];
+        fxs.forEach(function (fx) {
+          var h = homeTotal(fx), a = awayTotal(fx), tot = h + a;
+          if (fx.teasMode === "picnic") picTot += tot;
+          else if (fx.teasMode === "yes") clubTot += tot;
+          lines.push("*" + fx.time + "* " + fx.homeTeam + " v " + fx.awayTeam + (fx.venue === "tidworth" ? " (TIDWORTH PICNIC)" : ""));
+          lines.push("  " + tot + " teas (" + h + " Home + " + a + " Away) — " + dietShort(combinedDiet(fx)));
+        });
+        lines.push("", "*Skew Bridge:* " + clubTot + (picTot ? " | *Tidworth Picnics:* " + picTot : ""));
+        return lines.join("\n");
+      }
+
+      function buildInviteWa(fx, side) {
+        var link = SITE_URL + "/#rsvp=" + (side === "home" ? fx.homeToken : fx.awayToken);
+        if (side === "home") {
+          return "Hi! Ahead of " + formatDayLabel(fx.matchdayDate) + " (" + fx.time + " pushback, " + fx.homeTeam + " v " + fx.awayTeam + "), could you tap this link to confirm home tea numbers & any dietary requirements? You can also email the opposition from there.\n\n" + link;
+        }
+        var note = fx.venue === "tidworth"
+          ? "Please note: this match is at Tidworth Oval (SP9 7SG) with Picnic Teas afterwards at Clarendon Social Club (SP9 7QA)."
+          : "Teas will be served back at Skew Bridge Clubhouse (SP2 9NY) after the match.";
+        return "Hi! Ahead of " + formatDayLabel(fx.matchdayDate) + " (" + fx.time + " pushback, " + fx.homeTeam + " v " + fx.awayTeam + "), could you tap this 10-second link to confirm your tea numbers & any dietary requirements? No login needed.\n\n" + note + "\n\n" + link;
+      }
+
+      /* ---------- Bind events ---------- */
+      document.getElementById("pinToggleBtn").addEventListener("click", function () {
+        var inp = document.getElementById("pinInput");
+        var isPwd = inp.type === "password";
+        inp.type = isPwd ? "text" : "password";
+        this.textContent = isPwd ? "Hide" : "Show";
+      });
+
+      document.getElementById("pinForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var pin = document.getElementById("pinInput").value.trim();
+        var errBox = document.getElementById("pinError");
+        errBox.classList.add("hidden");
+        if (!API_URL) {
+          errBox.textContent = "Backend endpoint is not configured yet — tap Preview with Live SHC Fixtures below.";
+          errBox.classList.remove("hidden");
+          return;
+        }
+        var btn = document.getElementById("pinSubmitBtn");
+        btn.disabled = true; btn.textContent = "Unlocking…";
+        apiPost({ action: "dashboard", pin: pin })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Unlock";
+            if (!res.ok) {
+              errBox.textContent = res.error || "Incorrect PIN.";
+              errBox.classList.remove("hidden");
+              return;
+            }
+            state.pin = pin;
+            state.demoMode = false;
+            if (document.getElementById("pinRemember").checked) {
+              try { localStorage.setItem(PIN_STORAGE_KEY, pin); } catch (ignore) {}
+            }
+            showView("app");
+            applyDashboard(res);
+          })
+          .catch(function () {
+            btn.disabled = false; btn.textContent = "Unlock";
+            errBox.textContent = "Could not reach the server. Check your connection and try again.";
+            errBox.classList.remove("hidden");
+          });
+      });
+
+      document.getElementById("enterDemoBtn").addEventListener("click", enterDemoMode);
+      document.getElementById("exitDemoBtn").addEventListener("click", function () {
+        state.demoMode = false;
+        showView("pin");
+      });
+
+      document.getElementById("signOutBtn").addEventListener("click", function () {
+        try { localStorage.removeItem(PIN_STORAGE_KEY); } catch (ignore) {}
+        state.pin = "";
+        state.demoMode = false;
+        document.getElementById("pinInput").value = "";
+        showView("pin");
+      });
+
+      document.querySelectorAll(".tab-btn").forEach(function (btn) {
+        btn.addEventListener("click", function () { setTab(btn.getAttribute("data-tab")); });
+      });
+
+      document.getElementById("matchdaySelect").addEventListener("change", function (e) {
+        state.selectedDate = e.target.value;
+        state.capFixtureId = "";
+        loadCapSimDraft();
+        renderAll();
+      });
+
+      document.getElementById("syncBtn").addEventListener("click", function () {
+        if (state.demoMode) { enterDemoMode(); return; }
+        var btn = this; btn.disabled = true; btn.textContent = "Syncing…";
+        apiPost({ action: "syncGms", pin: state.pin })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Sync Fixtures";
+            if (!res.ok) { toast(res.error || "Sync failed"); return; }
+            applyDashboard(res);
+            var s = res.sync || {};
+            toast("Synced! Added " + (s.added || 0) + ", updated " + (s.updated || 0));
+          })
+          .catch(function () { btn.disabled = false; btn.textContent = "Sync Fixtures"; toast("Sync error"); });
+      });
+
+      document.getElementById("lockDayBtn").addEventListener("click", function () {
+        if (!state.selectedDate) return;
+        var fxs = dayFixtures();
+        var nextLocked = !(fxs.length > 0 && fxs.every(function (f) { return f.locked; }));
+        if (state.demoMode) {
+          fxs.forEach(function (f) { f.locked = nextLocked; });
+          renderAll();
+          toast(nextLocked ? "Matchday locked (preview)" : "Matchday unlocked (preview)");
+          return;
+        }
+        apiPost({ action: "toggleLock", pin: state.pin, matchdayDate: state.selectedDate, locked: nextLocked })
+          .then(function (res) {
+            if (!res.ok) { toast(res.error || "Failed"); return; }
+            applyDashboard(res);
+            toast(nextLocked ? "Matchday locked" : "Matchday unlocked");
+          })
+          .catch(function () { toast("Network error"); });
+      });
+
+      document.getElementById("addMatchBtn").addEventListener("click", function () {
+        document.getElementById("addDate").value = state.selectedDate || "2027-01-16";
+        document.getElementById("addMatchModal").classList.remove("hidden");
+      });
+      document.getElementById("addCloseBtn").addEventListener("click", function () { document.getElementById("addMatchModal").classList.add("hidden"); });
+      document.getElementById("addMatchModal").addEventListener("click", function (e) { if (e.target.id === "addMatchModal") this.classList.add("hidden"); });
+      document.getElementById("addMatchForm").addEventListener("submit", function (e) {
+        e.preventDefault();
+        var v = document.getElementById("addVenue").value;
+        var payload = {
+          matchdayDate: document.getElementById("addDate").value,
+          time: document.getElementById("addTime").value.trim() || "TBC",
+          section: document.getElementById("addSection").value,
+          venue: v,
+          venueLabel: v === "tidworth" ? "Tidworth Oval" : "Skew Bridge",
+          teasMode: v === "tidworth" ? "picnic" : "yes",
+          homeTeam: document.getElementById("addHome").value.trim(),
+          awayTeam: document.getElementById("addAway").value.trim(),
+          homePlayers: 12,
+          includeUmpires: true
+        };
+        document.getElementById("addMatchModal").classList.add("hidden");
+        if (state.demoMode) {
+          payload.fixtureId = "custom-" + Date.now();
+          payload.matchdayLabel = formatDayLabel(payload.matchdayDate);
+          payload.homeVeg = 0; payload.homeVegan = 0; payload.homeGf = 0; payload.homeDf = 0; payload.homeNotes = "";
+          payload.awayPlayers = 0; payload.awayVeg = 0; payload.awayVegan = 0; payload.awayGf = 0; payload.awayDf = 0; payload.awayNotes = "";
+          payload.umpSource = "shc"; payload.umpires = "TBC"; payload.homeToken = "demohome"; payload.awayToken = "demoaway";
+          state.fixtures.push(payload);
+          state.selectedDate = payload.matchdayDate;
+          renderAll();
+          toast("Match added (preview)");
+          return;
+        }
+        apiPost({ action: "saveFixture", pin: state.pin, fixture: payload })
+          .then(function (res) {
+            if (!res.ok) { toast(res.error || "Could not add match"); return; }
+            state.selectedDate = payload.matchdayDate;
+            applyDashboard(res);
+            toast("Match added");
+          })
+          .catch(function () { toast("Network error"); });
+      });
+
+      // Club Email Tab controls
+      document.getElementById("clubEmailInput").addEventListener("input", function (e) { state.settings.CLUB_TEAS_EMAIL = e.target.value; renderClubEmail(); renderSaturday(); });
+      document.getElementById("coordEmailInput").addEventListener("input", function (e) { state.settings.COORDINATOR_EMAIL = e.target.value; });
+      document.getElementById("optAutoClub").addEventListener("change", function (e) { state.settings.AUTO_SEND_CLUB_THU = e.target.checked; });
+      document.getElementById("optLockAfter").addEventListener("change", function (e) { state.settings.LOCK_AFTER_CLUB_EMAIL = e.target.checked; });
+      document.getElementById("optAutoNudge").addEventListener("change", function (e) { state.settings.AUTO_NUDGE_WED = e.target.checked; });
+      document.getElementById("optAutoTidworth").addEventListener("change", function (e) { state.settings.AUTO_TIDWORTH_THU = e.target.checked; });
+
+      document.getElementById("saveSettingsBtn").addEventListener("click", function () {
+        if (state.demoMode) { toast("Settings saved locally (preview)"); return; }
+        apiPost({ action: "saveSettings", pin: state.pin, settings: state.settings })
+          .then(function (res) {
+            if (!res.ok) { toast(res.error || "Could not save settings"); return; }
+            applyDashboard(res);
+            toast("Settings saved");
+          })
+          .catch(function () { toast("Network error"); });
+      });
+
+      document.getElementById("sendClubNowBtn").addEventListener("click", function () {
+        var em = String(state.settings.CLUB_TEAS_EMAIL || "").trim();
+        if (!em || em.indexOf("@") === -1) { toast("Add the club recipient email first"); document.getElementById("clubEmailInput").focus(); return; }
+        if (state.demoMode) { toast("Club teas email would send to " + em + " (preview)"); return; }
+        var btn = this; btn.disabled = true; btn.textContent = "Sending…";
+        apiPost({ action: "saveSettings", pin: state.pin, settings: state.settings })
+          .then(function (sr) {
+            if (!sr.ok) throw new Error(sr.error || "Save failed");
+            return apiPost({ action: "sendClubEmail", pin: state.pin, matchdayDate: state.selectedDate });
+          })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Send Club Teas Email Now";
+            if (!res.ok) { toast(res.error || "Send failed"); return; }
+            applyDashboard(res);
+            toast(res.message || ("Sent to " + em));
+          })
+          .catch(function (err) { btn.disabled = false; btn.textContent = "Send Club Teas Email Now"; toast(err.message || "Error sending"); });
+      });
+
+      document.getElementById("copyWaBtn").addEventListener("click", function () { copyText(buildWhatsAppSheet(), "WhatsApp summary"); });
+      document.getElementById("printBtn").addEventListener("click", function () { window.print(); });
+
+      // Captain simulator controls
+      document.getElementById("capFixtureSelect").addEventListener("change", function (e) { state.capFixtureId = e.target.value; loadCapSimDraft(); renderCaptainSim(); });
+      document.getElementById("capModeAwayBtn").addEventListener("click", function () { state.capMode = "away"; loadCapSimDraft(); renderCaptainSim(); });
+      document.getElementById("capModeHomeBtn").addEventListener("click", function () { state.capMode = "home"; loadCapSimDraft(); renderCaptainSim(); });
+
+      // Fixture modal controls
+      document.getElementById("fxModalClose").addEventListener("click", closeFixtureModal);
+      document.getElementById("fixtureModal").addEventListener("click", function (e) { if (e.target.id === "fixtureModal") closeFixtureModal(); });
+      document.querySelectorAll("[data-mtab]").forEach(function (btn) {
+        btn.addEventListener("click", function () { state.modalTab = btn.getAttribute("data-mtab"); renderModal(); });
+      });
+      document.getElementById("mHomeDec").addEventListener("click", function () { state.modalDraft.homePlayers = Math.max(0, state.modalDraft.homePlayers - 1); renderModal(); });
+      document.getElementById("mHomeInc").addEventListener("click", function () { state.modalDraft.homePlayers = Math.min(30, state.modalDraft.homePlayers + 1); renderModal(); });
+      document.getElementById("mIncUmps").addEventListener("change", function (e) { state.modalDraft.includeUmpires = e.target.checked; renderModal(); });
+      document.getElementById("mAwayDec").addEventListener("click", function () { state.modalDraft.awayPlayers = Math.max(0, state.modalDraft.awayPlayers - 1); renderModal(); });
+      document.getElementById("mAwayInc").addEventListener("click", function () { state.modalDraft.awayPlayers = Math.min(30, state.modalDraft.awayPlayers + 1); renderModal(); });
+      document.getElementById("mVenueSel").addEventListener("change", function (e) {
+        state.modalDraft.venue = e.target.value;
+        if (e.target.value === "tidworth") state.modalDraft.teasMode = "picnic";
+        else if (e.target.value === "skew_bridge") state.modalDraft.teasMode = "yes";
+        renderModal();
+      });
+      document.getElementById("mTeasModeSel").addEventListener("change", function (e) { state.modalDraft.teasMode = e.target.value; });
+      document.getElementById("mHomeNotes").addEventListener("input", function (e) { state.modalDraft.homeDiet.notes = e.target.value; });
+      document.getElementById("mKeyHolder").addEventListener("input", function (e) { state.modalDraft.keyHolder = e.target.value; });
+      document.getElementById("mSaveTeasBtn").addEventListener("click", function () {
+        var d = state.modalDraft;
+        saveFixturePatch({
+          fixtureId: state.modalFixtureId,
+          venue: d.venue,
+          venueLabel: d.venue === "tidworth" ? "Tidworth Oval" : (d.venue === "other" ? "Other Venue" : "Skew Bridge"),
+          teasMode: d.teasMode,
+          homePlayers: d.homePlayers,
+          includeUmpires: d.includeUmpires,
+          homeVeg: d.homeDiet.veg, homeVegan: d.homeDiet.vegan, homeGf: d.homeDiet.gf, homeDf: d.homeDiet.df, homeNotes: d.homeDiet.notes,
+          homeConfirmed: true,
+          awayPlayers: d.awayPlayers,
+          keyHolder: d.keyHolder
+        }, "Teas saved");
+      });
+      document.getElementById("mDeleteBtn").addEventListener("click", function () {
+        if (!state.modalFixtureId) return;
+        if (state.demoMode) {
+          state.fixtures = state.fixtures.filter(function (f) { return f.fixtureId !== state.modalFixtureId; });
+          closeFixtureModal(); renderAll(); toast("Deleted (preview)"); return;
+        }
+        apiPost({ action: "deleteFixture", pin: state.pin, fixtureId: state.modalFixtureId })
+          .then(function (res) { if (!res.ok) { toast(res.error || "Delete failed"); return; } closeFixtureModal(); applyDashboard(res); toast("Match deleted"); })
+          .catch(function () { toast("Network error"); });
+      });
+
+      document.getElementById("mOppEmail").addEventListener("input", function (e) {
+        state.modalDraft.awayEmail = e.target.value;
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) renderOppPreview(fx);
+      });
+      document.getElementById("mOppNote").addEventListener("input", function (e) {
+        state.modalDraft.oppNote = e.target.value;
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) renderOppPreview(fx);
+      });
+      document.getElementById("mOppRemind").addEventListener("change", function (e) { state.modalDraft.autoRemind = e.target.checked; });
+      document.getElementById("mTogglePrevBtn").addEventListener("click", function () { document.getElementById("mOppPreview").classList.toggle("hidden"); });
+      document.getElementById("mSendOppBtn").addEventListener("click", function () {
+        var em = String(state.modalDraft.awayEmail || "").trim();
+        if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+        if (state.demoMode) {
+          var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+          if (fx) { fx.awayEmail = em; fx.inviteSentAt = "Just now"; }
+          closeFixtureModal(); renderAll(); toast("Invite previewed for " + em); return;
+        }
+        var btn = this; btn.disabled = true; btn.textContent = "Sending…";
+        apiPost({
+          action: "sendOppositionEmail",
+          pin: state.pin,
+          fixtureId: state.modalFixtureId,
+          email: em,
+          note: state.modalDraft.oppNote,
+          autoRemind: state.modalDraft.autoRemind
+        }).then(function (res) {
+          btn.disabled = false; btn.textContent = "Send Opposition Invite";
+          if (!res.ok) { toast(res.error || "Could not send"); return; }
+          closeFixtureModal(); applyDashboard(res); toast(res.message || "Invite sent!");
+        }).catch(function () { btn.disabled = false; btn.textContent = "Send Opposition Invite"; toast("Network error"); });
+      });
+
+      document.getElementById("mUmpShcBtn").addEventListener("click", function () { state.modalDraft.umpSource = "shc"; renderModal(); });
+      document.getElementById("mUmpScBtn").addEventListener("click", function () { state.modalDraft.umpSource = "sc"; renderModal(); });
+      document.getElementById("mUmpNames").addEventListener("input", function (e) { state.modalDraft.umpires = e.target.value; });
+      document.getElementById("mSaveUmpsBtn").addEventListener("click", function () {
+        saveFixturePatch({ fixtureId: state.modalFixtureId, umpSource: state.modalDraft.umpSource, umpires: state.modalDraft.umpires.trim() || "TBC" }, "Umpires updated");
+      });
+
+      document.getElementById("mCopyHomeLinkBtn").addEventListener("click", function () {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) copyText(SITE_URL + "/#rsvp=" + fx.homeToken, "Home RSVP link");
+      });
+      document.getElementById("mCopyHomeWaBtn").addEventListener("click", function () {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) copyText(buildInviteWa(fx, "home"), "Home WhatsApp message");
+      });
+      document.getElementById("mCopyAwayLinkBtn").addEventListener("click", function () {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) copyText(SITE_URL + "/#rsvp=" + fx.awayToken, "Opposition RSVP link");
+      });
+      document.getElementById("mCopyAwayWaBtn").addEventListener("click", function () {
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) copyText(buildInviteWa(fx, "away"), "Opposition WhatsApp message");
+      });
+
+      // Tidworth guide modal (info-only)
+      document.getElementById("openTidworthBtn").addEventListener("click", function () { document.getElementById("tidworthModal").classList.remove("hidden"); });
+      document.getElementById("twCloseBtn").addEventListener("click", function () { document.getElementById("tidworthModal").classList.add("hidden"); });
+      document.getElementById("tidworthModal").addEventListener("click", function (e) { if (e.target.id === "tidworthModal") this.classList.add("hidden"); });
+      document.getElementById("copyTwBtn").addEventListener("click", function () {
+        copyText([
+          "🔑 Tidworth Oval — Home Team Briefing",
+          "Pitch: 3 Hampshire Cross, Tidworth SP9 7SG",
+          "Car park W3W: https://w3w.co/caressing.aviators.badly",
+          "Keys: Tidworth Leisure Centre (SP9 7QN) — Astro (No. 3/4 blue tag), Oval (No. 12 bunch blue tag)",
+          "24h Helpdesk: 01980 885103 (Oval AT A 011 / Astro TX S 013)",
+          "Picnic Teas: Clarendon Social Club (SP9 7QA) — free use, buy drinks at the bar.",
+          "Lock Oval gate once cars are in; unlock Oval-to-Astro gate; return keys to reception (or security if closed)."
+        ].join("\n"), "Tidworth briefing");
+      });
+
+      /* ---------- Service Worker ---------- */
+      if ("serviceWorker" in navigator) {
+        window.addEventListener("load", function () {
+          navigator.serviceWorker.register("./sw.js").catch(function () {});
+        });
+      }
+
+      /* ---------- Boot ---------- */
+      function boot() {
+        var hash = window.location.hash || "";
+        var rsvpMatch = hash.match(/^#rsvp=([a-f0-9]{16,64})$/i);
+        if (rsvpMatch) {
+          loadPublicRsvp(rsvpMatch[1].toLowerCase());
+          return;
+        }
+
+        if (!API_URL) {
+          document.getElementById("setupDemoWrap").classList.remove("hidden");
+          showView("pin");
+          return;
+        }
+
+        var savedPin = "";
+        try { savedPin = localStorage.getItem(PIN_STORAGE_KEY) || ""; } catch (ignore) {}
+        if (savedPin) {
+          apiPost({ action: "dashboard", pin: savedPin })
+            .then(function (res) {
+              if (res.ok) {
+                state.pin = savedPin;
+                showView("app");
+                applyDashboard(res);
+              } else {
+                try { localStorage.removeItem(PIN_STORAGE_KEY); } catch (ignore) {}
+                showView("pin");
+              }
+            })
+            .catch(function () { showView("pin"); });
+        } else {
+          showView("pin");
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>

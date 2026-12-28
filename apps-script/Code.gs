@@ -153,6 +153,27 @@ function isValidPin_(pin) {
   return safeEqual_(String(pin || "").trim(), stored.trim());
 }
 
+function isAdminPinConfigured_() {
+  var stored = String(PropertiesService.getScriptProperties().getProperty("ADMIN_PIN") || "").trim();
+  return stored.length > 0;
+}
+
+function isValidAdminPin_(pin) {
+  var stored = String(PropertiesService.getScriptProperties().getProperty("ADMIN_PIN") || "").trim();
+  if (!stored) return false;
+  return safeEqual_(String(pin || "").trim(), stored);
+}
+
+function adminAuthError_(pin) {
+  if (!isAdminPinConfigured_()) {
+    return "Admin PIN is not set yet. Add ADMIN_PIN in Apps Script \u2192 Project Settings \u2192 Script Properties.";
+  }
+  if (!isValidAdminPin_(pin)) {
+    return "Incorrect Admin PIN.";
+  }
+  return "";
+}
+
 function safeCell_(val) {
   if (typeof val === "boolean" || typeof val === "number") return val;
   var s = String(val == null ? "" : val);
@@ -604,25 +625,54 @@ function buildDashboardPayload_() {
     return a.time.localeCompare(b.time);
   });
   var settings = getSettings_();
+  var allContacts = readContacts_();
+  var capByKey = {};
+  var oppContacts = [];
+  allContacts.forEach(function (c) {
+    if (c.type === "home_captain" && isValidEmail_(c.email)) {
+      capByKey[normalizeTeamKey_(c.teamName)] = true;
+    } else if (c.type === "opposition") {
+      oppContacts.push(c);
+    }
+  });
+  var safeFixtures = all.map(function (fx) {
+    var copy = {};
+    Object.keys(fx).forEach(function (k) { copy[k] = fx[k]; });
+    copy.hasCaptainEmail = Boolean(capByKey[normalizeTeamKey_(fx.homeTeam)]);
+    return copy;
+  });
   return {
     ok: true,
-    fixtures: all,
+    fixtures: safeFixtures,
     settings: {
-      CLUB_TEAS_EMAIL: settings.CLUB_TEAS_EMAIL || "",
-      AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
-      AUTO_NUDGE_WED: toBool_(settings.AUTO_NUDGE_WED),
-      AUTO_TIDWORTH_THU: toBool_(settings.AUTO_TIDWORTH_THU),
-      LOCK_AFTER_CLUB_EMAIL: toBool_(settings.LOCK_AFTER_CLUB_EMAIL),
-      COORDINATOR_EMAIL: settings.COORDINATOR_EMAIL || "",
+      CLUB_TEAS_EMAIL_SET: isValidEmail_(settings.CLUB_TEAS_EMAIL),
       SITE_URL: settings.SITE_URL || "https://teas.dave-hillier.co.uk"
     },
-    contacts: readContacts_()
+    contacts: oppContacts,
+    adminConfigured: isAdminPinConfigured_()
   };
+}
+
+function buildAdminPayload_() {
+  var base = buildDashboardPayload_();
+  var settings = getSettings_();
+  var allContacts = readContacts_();
+  base.adminUnlocked = true;
+  base.adminSettings = {
+    CLUB_TEAS_EMAIL: settings.CLUB_TEAS_EMAIL || "",
+    COORDINATOR_EMAIL: settings.COORDINATOR_EMAIL || "",
+    AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
+    AUTO_NUDGE_WED: toBool_(settings.AUTO_NUDGE_WED),
+    AUTO_TIDWORTH_THU: toBool_(settings.AUTO_TIDWORTH_THU),
+    LOCK_AFTER_CLUB_EMAIL: toBool_(settings.LOCK_AFTER_CLUB_EMAIL)
+  };
+  base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
+  return base;
 }
 
 /**
  * Safe single-fixture payload for public #rsvp=<token> links.
- * NEVER exposes other fixtures, umpires, club email, or the opposite side's token.
+ * NEVER exposes other fixtures, umpires, club email, captain email, or the opposite side's token.
  */
 function buildRsvpPayload_(match) {
   var fx = match.fixture;
@@ -658,7 +708,7 @@ function buildRsvpPayload_(match) {
     out.awayEmail = fx.awayEmail;
     out.awayInviteSentAt = fx.inviteSentAt;
     out.awayConfirmed = fx.awayConfirmed;
-    out.captainEmail = getHomeCaptainEmail_(fx.homeTeam);
+    out.hasCaptainEmail = Boolean(getHomeCaptainEmail_(fx.homeTeam));
   }
   return out;
 }
@@ -700,10 +750,22 @@ function doPost(e) {
 
   // Read-only dashboard request does not need a write lock
   if (action === "dashboard") {
-    if (!isValidPin_(body.pin)) {
+    if (!isValidPin_(body.pin) && !isValidAdminPin_(body.adminPin)) {
       return jsonResponse_({ ok: false, error: "Incorrect PIN." });
     }
+    if (isValidAdminPin_(body.adminPin)) {
+      return jsonResponse_(buildAdminPayload_());
+    }
     return jsonResponse_(buildDashboardPayload_());
+  }
+
+  // Read-only admin unlock request (strictly requires ADMIN_PIN)
+  if (action === "adminUnlock") {
+    var unlockErr = adminAuthError_(body.adminPin);
+    if (unlockErr) {
+      return jsonResponse_({ ok: false, error: unlockErr });
+    }
+    return jsonResponse_(buildAdminPayload_());
   }
 
   var lock = LockService.getScriptLock();
@@ -722,40 +784,47 @@ function doPost(e) {
       return jsonResponse_(handleSendOppositionEmail_(body));
     }
 
-    // All remaining actions require Coordinator PIN
-    if (!isValidPin_(body.pin)) {
+    // Admin-only mutations strictly require ADMIN_PIN (Club PIN alone is rejected)
+    if (action === "toggleLock" || action === "saveSettings" || action === "saveCaptains" || action === "sendClubEmail") {
+      var adminErr = adminAuthError_(body.adminPin);
+      if (adminErr) {
+        return jsonResponse_({ ok: false, error: adminErr });
+      }
+      if (action === "toggleLock") {
+        return jsonResponse_(handleToggleLock_(body.matchdayDate, toBool_(body.locked)));
+      }
+      if (action === "saveSettings") {
+        return jsonResponse_(handleSaveSettings_(body.settings || {}));
+      }
+      if (action === "saveCaptains") {
+        return jsonResponse_(handleSaveCaptains_(body.captains || []));
+      }
+      if (action === "sendClubEmail") {
+        return jsonResponse_(handleSendClubEmail_(body.matchdayDate, "coordinator"));
+      }
+    }
+
+    // Shared Club PIN mutations (also accessible with Admin PIN)
+    var isAdmin = isValidAdminPin_(body.adminPin);
+    if (!isValidPin_(body.pin) && !isAdmin) {
       return jsonResponse_({ ok: false, error: "Incorrect PIN." });
     }
 
     if (action === "syncGms") {
       var stats = syncFixturesFromStats();
-      var payload = buildDashboardPayload_();
+      var payload = isAdmin ? buildAdminPayload_() : buildDashboardPayload_();
       payload.sync = stats;
       return jsonResponse_(payload);
     }
 
     if (action === "saveFixture") {
-      return jsonResponse_(handleSaveFixture_(body.fixture || {}));
+      var saved = handleSaveFixture_(body.fixture || {});
+      return jsonResponse_(saved.ok === false ? saved : (isAdmin ? buildAdminPayload_() : saved));
     }
 
     if (action === "deleteFixture") {
-      return jsonResponse_(handleDeleteFixture_(body.fixtureId));
-    }
-
-    if (action === "toggleLock") {
-      return jsonResponse_(handleToggleLock_(body.matchdayDate, toBool_(body.locked)));
-    }
-
-    if (action === "saveSettings") {
-      return jsonResponse_(handleSaveSettings_(body.settings || {}));
-    }
-
-    if (action === "saveCaptains") {
-      return jsonResponse_(handleSaveCaptains_(body.captains || []));
-    }
-
-    if (action === "sendClubEmail") {
-      return jsonResponse_(handleSendClubEmail_(body.matchdayDate, "coordinator"));
+      var deleted = handleDeleteFixture_(body.fixtureId);
+      return jsonResponse_(deleted.ok === false ? deleted : (isAdmin ? buildAdminPayload_() : deleted));
     }
 
     return jsonResponse_({ ok: false, error: "Unknown action." });
@@ -950,8 +1019,8 @@ function handleToggleLock_(matchdayDate, locked) {
       count++;
     }
   });
-  logAudit_("coordinator", "toggleLock", date + " locked=" + locked + " (" + count + " fixtures)");
-  return buildDashboardPayload_();
+  logAudit_("admin", "toggleLock", date + " locked=" + locked + " (" + count + " fixtures)");
+  return buildAdminPayload_();
 }
 
 function handleSaveSettings_(s) {
@@ -974,8 +1043,8 @@ function handleSaveSettings_(s) {
     if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
   });
   saveSettingsMap_(updates);
-  logAudit_("coordinator", "saveSettings", Object.keys(updates).join(", "));
-  return buildDashboardPayload_();
+  logAudit_("admin", "saveSettings", Object.keys(updates).join(", "));
+  return buildAdminPayload_();
 }
 
 function handleSaveCaptains_(captains) {
@@ -1033,15 +1102,16 @@ function handleSaveCaptains_(captains) {
     sheet.deleteRow(rowIdx);
   });
 
-  logAudit_("coordinator", "saveCaptains", updatedCount + " assigned, " + clearedCount + " cleared");
-  return buildDashboardPayload_();
+  logAudit_("admin", "saveCaptains", updatedCount + " assigned, " + clearedCount + " cleared");
+  return buildAdminPayload_();
 }
 
 function handleSendOppositionEmail_(body) {
-  var actor = "coordinator";
+  var isAdmin = isValidAdminPin_(body.adminPin);
+  var actor = isAdmin ? "admin" : "coordinator";
   var match = null;
 
-  if (body.pin && isValidPin_(body.pin)) {
+  if (isAdmin || (body.pin && isValidPin_(body.pin))) {
     match = findFixtureById_(body.fixtureId);
   } else if (body.token) {
     var tokMatch = findFixtureByToken_(body.token);
@@ -1061,9 +1131,13 @@ function handleSendOppositionEmail_(body) {
     return { ok: false, error: "Please enter a valid opposition email address." };
   }
 
-  var explicitReplyTo = cleanStr_(body.replyTo, 120).toLowerCase();
-  if (explicitReplyTo && !isValidEmail_(explicitReplyTo)) {
-    return { ok: false, error: "Reply-to captain email does not look valid." };
+  // Only Admin PIN callers may override replyTo or persist default captain emails
+  var explicitReplyTo = "";
+  if (isAdmin) {
+    explicitReplyTo = cleanStr_(body.replyTo, 120).toLowerCase();
+    if (explicitReplyTo && !isValidEmail_(explicitReplyTo)) {
+      return { ok: false, error: "Reply-to captain email does not look valid." };
+    }
   }
 
   if (fx.inviteCount >= MAX_INVITES_PER_FIXTURE) {
@@ -1080,7 +1154,7 @@ function handleSendOppositionEmail_(body) {
 
   sendBrandedOppositionEmail_(fx, email, rsvpUrl, note, replyTo, false);
 
-  if (actor === "coordinator" && toBool_(body.saveCaptainEmail) && explicitReplyTo) {
+  if (isAdmin && toBool_(body.saveCaptainEmail) && explicitReplyTo) {
     upsertContact_("home_captain", fx.homeTeam, explicitReplyTo);
   }
 
@@ -1092,9 +1166,11 @@ function handleSendOppositionEmail_(body) {
   upsertContact_("opposition", fx.awayTeam, email);
   logAudit_(actor, "sendOppositionEmail", fx.homeTeam + " v " + fx.awayTeam + " -> " + email + (replyTo ? " (reply-to " + replyTo + ")" : ""));
 
-  var sentMsg = "Invite sent to " + email + (replyTo ? " (replies go to " + replyTo + ")" : "");
-  if (actor === "coordinator") {
-    var payload = buildDashboardPayload_();
+  var sentMsg = isAdmin
+    ? ("Invite sent to " + email + (replyTo ? " (replies go to " + replyTo + ")" : ""))
+    : ("Invite sent to " + email + (teamCapEmail ? " (replies go to " + fx.homeTeam + " captain)" : ""));
+  if (actor === "admin" || actor === "coordinator") {
+    var payload = isAdmin ? buildAdminPayload_() : buildDashboardPayload_();
     payload.message = sentMsg;
     return payload;
   }
@@ -1109,7 +1185,7 @@ function handleSendClubEmail_(matchdayDate, actor) {
   var settings = getSettings_();
   var clubEmail = String(settings.CLUB_TEAS_EMAIL || "").trim();
   if (!isValidEmail_(clubEmail)) {
-    return { ok: false, error: "Club recipient email is not configured yet. Add it under Club Teas Email settings first." };
+    return { ok: false, error: "Club recipient email is not configured yet. Add it under Admin settings first." };
   }
 
   var date = cleanStr_(matchdayDate, 10);
@@ -1148,7 +1224,7 @@ function handleSendClubEmail_(matchdayDate, actor) {
 
   logAudit_(actor, "sendClubEmail", date + " -> " + clubEmail + " (" + fixtures.length + " fixtures)");
   if (actor === "coordinator") {
-    var payload = buildDashboardPayload_();
+    var payload = buildAdminPayload_();
     payload.message = "Club teas email sent to " + clubEmail;
     return payload;
   }

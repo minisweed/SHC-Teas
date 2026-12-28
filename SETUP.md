@@ -16,12 +16,14 @@ Everything stays **£0/month** with **zero club data stored in GitHub**. Your pr
 
 ---
 
-## 2. Change your Coordinator PIN (Important!)
+## 2. Set your two PINs (Important!)
 
 1. In Apps Script, click the **gear icon (Project Settings)** on the left.
-2. Scroll to **Script Properties** and edit **`COORDINATOR_PIN`** from `SHC2027` to your own private club PIN.
+2. Scroll to **Script Properties**:
+   - Edit **`COORDINATOR_PIN`** from `SHC2027` to your **shared Club PIN** (for captains and club reps editing fixtures, tea numbers, umpires, and sending opposition invites).
+   - Click **Add script property** and add **`ADMIN_PIN`** with your own **private Admin PIN** (locks all editable settings, club teas email, coordinator reply-to email, automation schedules, matchday lock/unlock, and team captain email addresses — fail-closed until set).
 
-*(This PIN is never committed to GitHub — it lives only inside your private Google account.)*
+*(Neither PIN is ever committed to GitHub — both live only inside your private Google account.)*
 
 ---
 

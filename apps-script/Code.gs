@@ -527,6 +527,14 @@ function updateFixtureRow_(rowIndex, fx) {
   sheet.getRange(rowIndex, 1, 1, FIXTURE_HEADERS.length).setValues([fixtureToRow_(fx)]);
 }
 
+function normalizeTeamKey_(name) {
+  return String(name == null ? "" : name)
+    .trim()
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 function readContacts_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
@@ -538,11 +546,24 @@ function readContacts_() {
         type: String(rows[i][0] || "opposition"),
         teamName: String(rows[i][1] || ""),
         email: String(rows[i][2] || ""),
-        updatedAt: String(rows[i][3] || "")
+        updatedAt: isDateObj_(rows[i][3]) ? rows[i][3].toISOString() : String(rows[i][3] || "")
       });
     }
   }
   return out;
+}
+
+function getHomeCaptainEmail_(teamName) {
+  var target = normalizeTeamKey_(teamName);
+  if (!target) return "";
+  var contacts = readContacts_();
+  for (var i = 0; i < contacts.length; i++) {
+    var c = contacts[i];
+    if (c.type === "home_captain" && normalizeTeamKey_(c.teamName) === target && isValidEmail_(c.email)) {
+      return String(c.email).trim().toLowerCase();
+    }
+  }
+  return "";
 }
 
 function upsertContact_(type, teamName, email) {
@@ -551,12 +572,13 @@ function upsertContact_(type, teamName, email) {
   var cleanEmail = cleanStr_(email, 120).toLowerCase();
   if (!cleanTeam || !isValidEmail_(cleanEmail)) return;
 
+  var targetKey = normalizeTeamKey_(cleanTeam);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
   var rows = sheet.getDataRange().getValues();
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || "") === cleanType &&
-        String(rows[i][1] || "").toLowerCase() === cleanTeam.toLowerCase()) {
+        normalizeTeamKey_(rows[i][1]) === targetKey) {
       sheet.getRange(i + 1, 3, 1, 2).setValues([[safeCell_(cleanEmail), formatIsoNow_()]]);
       return;
     }
@@ -636,6 +658,7 @@ function buildRsvpPayload_(match) {
     out.awayEmail = fx.awayEmail;
     out.awayInviteSentAt = fx.inviteSentAt;
     out.awayConfirmed = fx.awayConfirmed;
+    out.captainEmail = getHomeCaptainEmail_(fx.homeTeam);
   }
   return out;
 }
@@ -727,6 +750,10 @@ function doPost(e) {
       return jsonResponse_(handleSaveSettings_(body.settings || {}));
     }
 
+    if (action === "saveCaptains") {
+      return jsonResponse_(handleSaveCaptains_(body.captains || []));
+    }
+
     if (action === "sendClubEmail") {
       return jsonResponse_(handleSendClubEmail_(body.matchdayDate, "coordinator"));
     }
@@ -787,6 +814,18 @@ function handleSubmitRsvp_(body) {
   }
 
   updateFixtureRow_(match.rowIndex, fx);
+
+  if (match.side === "away") {
+    try {
+      var capEmail = getHomeCaptainEmail_(fx.homeTeam);
+      if (capEmail && isValidEmail_(capEmail)) {
+        sendAwayRsvpCaptainNotice_(fx, capEmail);
+      }
+    } catch (notifyErr) {
+      Logger.log("Captain RSVP notify failed: " + notifyErr);
+    }
+  }
+
   return { ok: true, rsvp: buildRsvpPayload_(match) };
 }
 
@@ -939,6 +978,65 @@ function handleSaveSettings_(s) {
   return buildDashboardPayload_();
 }
 
+function handleSaveCaptains_(captains) {
+  if (!Array.isArray(captains)) {
+    return { ok: false, error: "Invalid captain list." };
+  }
+  var list = captains.slice(0, 40);
+  var cleaned = [];
+  for (var i = 0; i < list.length; i++) {
+    var item = list[i] || {};
+    var teamName = cleanStr_(item.teamName, 80);
+    var email = cleanStr_(item.email, 120).toLowerCase();
+    if (!teamName) continue;
+    if (email && !isValidEmail_(email)) {
+      return { ok: false, error: "Invalid email address for " + teamName + "." };
+    }
+    cleaned.push({ teamName: teamName, key: normalizeTeamKey_(teamName), email: email });
+  }
+
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
+  var rows = sheet.getDataRange().getValues();
+  var existingRowByKey = {};
+  for (var r = 1; r < rows.length; r++) {
+    if (String(rows[r][0] || "") === "home_captain") {
+      var rk = normalizeTeamKey_(rows[r][1]);
+      if (rk) existingRowByKey[rk] = r + 1;
+    }
+  }
+
+  var rowsToDelete = [];
+  var updatedCount = 0;
+  var clearedCount = 0;
+  var seenDelete = {};
+  var nowIso = formatIsoNow_();
+
+  cleaned.forEach(function (entry) {
+    var rowIndex = existingRowByKey[entry.key];
+    if (entry.email) {
+      if (rowIndex) {
+        sheet.getRange(rowIndex, 3, 1, 2).setValues([[safeCell_(entry.email), nowIso]]);
+      } else {
+        sheet.appendRow(["home_captain", safeCell_(entry.teamName), safeCell_(entry.email), nowIso]);
+      }
+      updatedCount++;
+    } else if (rowIndex && !seenDelete[rowIndex]) {
+      rowsToDelete.push(rowIndex);
+      seenDelete[rowIndex] = true;
+      clearedCount++;
+    }
+  });
+
+  rowsToDelete.sort(function (a, b) { return b - a; });
+  rowsToDelete.forEach(function (rowIdx) {
+    sheet.deleteRow(rowIdx);
+  });
+
+  logAudit_("coordinator", "saveCaptains", updatedCount + " assigned, " + clearedCount + " cleared");
+  return buildDashboardPayload_();
+}
+
 function handleSendOppositionEmail_(body) {
   var actor = "coordinator";
   var match = null;
@@ -963,6 +1061,11 @@ function handleSendOppositionEmail_(body) {
     return { ok: false, error: "Please enter a valid opposition email address." };
   }
 
+  var explicitReplyTo = cleanStr_(body.replyTo, 120).toLowerCase();
+  if (explicitReplyTo && !isValidEmail_(explicitReplyTo)) {
+    return { ok: false, error: "Reply-to captain email does not look valid." };
+  }
+
   if (fx.inviteCount >= MAX_INVITES_PER_FIXTURE) {
     return { ok: false, error: "Invite limit reached for this fixture (" + MAX_INVITES_PER_FIXTURE + " sends). Copy the RSVP link instead." };
   }
@@ -972,9 +1075,14 @@ function handleSendOppositionEmail_(body) {
   var autoRemind = body.autoRemind !== undefined ? toBool_(body.autoRemind) : true;
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var rsvpUrl = siteUrl + "/#rsvp=" + fx.awayToken;
-  var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
+  var teamCapEmail = getHomeCaptainEmail_(fx.homeTeam);
+  var replyTo = explicitReplyTo || teamCapEmail || (isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined);
 
   sendBrandedOppositionEmail_(fx, email, rsvpUrl, note, replyTo, false);
+
+  if (actor === "coordinator" && toBool_(body.saveCaptainEmail) && explicitReplyTo) {
+    upsertContact_("home_captain", fx.homeTeam, explicitReplyTo);
+  }
 
   fx.awayEmail = email;
   fx.inviteSentAt = formatShortUkTimestamp_();
@@ -982,16 +1090,17 @@ function handleSendOppositionEmail_(body) {
   fx.autoRemind = autoRemind;
   updateFixtureRow_(match.rowIndex, fx);
   upsertContact_("opposition", fx.awayTeam, email);
-  logAudit_(actor, "sendOppositionEmail", fx.homeTeam + " v " + fx.awayTeam + " -> " + email);
+  logAudit_(actor, "sendOppositionEmail", fx.homeTeam + " v " + fx.awayTeam + " -> " + email + (replyTo ? " (reply-to " + replyTo + ")" : ""));
 
+  var sentMsg = "Invite sent to " + email + (replyTo ? " (replies go to " + replyTo + ")" : "");
   if (actor === "coordinator") {
     var payload = buildDashboardPayload_();
-    payload.message = "Invite sent to " + email;
+    payload.message = sentMsg;
     return payload;
   }
   return {
     ok: true,
-    message: "Invite sent to " + email,
+    message: sentMsg,
     rsvp: buildRsvpPayload_({ fixture: fx, side: "home" })
   };
 }
@@ -1176,7 +1285,7 @@ function sendWednesdayNudges() {
   var contacts = readContacts_();
   var homeCapEmails = {};
   contacts.forEach(function (c) {
-    if (c.type === "home_captain") homeCapEmails[c.teamName.toLowerCase()] = c.email;
+    if (c.type === "home_captain") homeCapEmails[normalizeTeamKey_(c.teamName)] = c.email;
   });
 
   var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
@@ -1185,9 +1294,10 @@ function sendWednesdayNudges() {
 
   entries.forEach(function (entry) {
     var fx = entry.fixture;
+    var capEmail = homeCapEmails[normalizeTeamKey_(fx.homeTeam)];
+    var fxReplyTo = (capEmail && isValidEmail_(capEmail)) ? capEmail : replyTo;
     if (!fx.homeConfirmed) {
       pendingSummary.push(fx.time + " " + fx.homeTeam + " (home unconfirmed)");
-      var capEmail = homeCapEmails[fx.homeTeam.toLowerCase()];
       if (capEmail && isValidEmail_(capEmail)) {
         sendHomeCaptainNudgeEmail_(fx, capEmail, siteUrl + "/#rsvp=" + fx.homeToken, replyTo);
       }
@@ -1195,7 +1305,7 @@ function sendWednesdayNudges() {
     if (!fx.awayConfirmed) {
       pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.awayEmail ? " (away invited)" : " (away not invited)"));
       if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
-        sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", replyTo, true);
+        sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true);
         fx.reminderSentAt = formatShortUkTimestamp_();
         updateFixtureRow_(entry.rowIndex, fx);
       }
@@ -1226,13 +1336,13 @@ function sendThursdayTidworthGuides() {
 
   var homeCapEmails = {};
   readContacts_().forEach(function (c) {
-    if (c.type === "home_captain") homeCapEmails[c.teamName.toLowerCase()] = c.email;
+    if (c.type === "home_captain") homeCapEmails[normalizeTeamKey_(c.teamName)] = c.email;
   });
 
   var sent = 0;
   twEntries.forEach(function (e) {
     var fx = e.fixture;
-    var to = homeCapEmails[fx.homeTeam.toLowerCase()] || settings.COORDINATOR_EMAIL;
+    var to = homeCapEmails[normalizeTeamKey_(fx.homeTeam)] || settings.COORDINATOR_EMAIL;
     if (!isValidEmail_(to)) return;
     MailApp.sendEmail(
       to,
@@ -1339,14 +1449,18 @@ function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, 
     '<div style="text-align:center;margin:22px 0 10px;">' +
       '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Confirm Your Teas (10 secs) &rarr;</a>' +
     '</div>' +
-    '<p style="text-align:center;font-size:12px;color:#6e6265;margin:0;">No login needed. You can re-open the same link anytime to update numbers.</p>';
+    '<p style="text-align:center;font-size:12px;color:#6e6265;margin:0;">No login needed. You can re-open the same link anytime to update numbers.</p>' +
+    (replyTo
+      ? '<p style="text-align:center;font-size:12px;color:#6e6265;margin:8px 0 0;">Any questions or late changes? Simply reply to this email to contact the ' + escapeHtml_(fx.homeTeam) + ' captain.</p>'
+      : '');
 
   var plain = "Hi there,\n\n" +
     (isReminder ? "Quick nudge ahead of Saturday — could you confirm your tea numbers for " : "We're looking forward to hosting ") +
     fx.awayTeam + " v " + fx.homeTeam + " on " + fx.matchdayLabel + " (" + fx.time + ").\n\n" +
     (personalNote ? "\"" + personalNote + "\"\n\n" : "") +
     venueText + "\n\n" +
-    "Confirm your teas (10 secs, no login): " + rsvpUrl + "\n";
+    "Confirm your teas (10 secs, no login): " + rsvpUrl + "\n" +
+    (replyTo ? "\nAny questions or late changes? Simply reply to this email to contact the " + fx.homeTeam + " captain.\n" : "");
 
   var opts = {
     htmlBody: emailWrapper_("Salisbury Hockey Club", "Matchday Info & Teas RSVP", bodyHtml),
@@ -1355,6 +1469,56 @@ function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, 
   if (replyTo) opts.replyTo = replyTo;
 
   MailApp.sendEmail(email, subject, plain, opts);
+}
+
+function sendAwayRsvpCaptainNotice_(fx, capEmail) {
+  var settings = getSettings_();
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  var homeUrl = siteUrl + "/#rsvp=" + fx.homeToken;
+  var awayTot = awayTotal_(fx);
+  var tot = homeTotal_(fx) + awayTot;
+  var awayDiet = dietShortText_({
+    veg: clampInt_(fx.awayVeg, 0, 30, 0),
+    vegan: clampInt_(fx.awayVegan, 0, 30, 0),
+    gf: clampInt_(fx.awayGf, 0, 30, 0),
+    df: clampInt_(fx.awayDf, 0, 30, 0),
+    notes: String(fx.awayNotes || "").trim()
+  });
+
+  var subject = "Teas RSVP received: " + fx.awayTeam + " (" + awayTot + " teas) \u2014 " + fx.homeTeam + ", " + formatShortDate_(fx.matchdayDate);
+  var bodyHtml =
+    '<p style="margin:0 0 12px;">Hi captain,</p>' +
+    '<p style="margin:0 0 14px;"><strong>' + escapeHtml_(fx.awayTeam) + '</strong> have just confirmed their teas for <strong>' +
+      escapeHtml_(fx.homeTeam + " v " + fx.awayTeam) + '</strong> on ' + escapeHtml_(fx.matchdayLabel) + ' (' + escapeHtml_(fx.time) + ').</p>' +
+    '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:13px;color:#4c4346;">' +
+      '<div><strong>Opposition teas:</strong> ' + awayTot + '</div>' +
+      '<div style="margin-top:4px;"><strong>Dietary / notes:</strong> ' + escapeHtml_(awayDiet) + '</div>' +
+      '<div style="margin-top:4px;"><strong>Combined match total:</strong> ' + tot + ' teas</div>' +
+    '</div>' +
+    '<div style="text-align:center;margin:18px 0 8px;">' +
+      '<a href="' + escapeHtml_(homeUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Open Home Captain Link &rarr;</a>' +
+    '</div>' +
+    (isValidEmail_(fx.awayEmail)
+      ? '<p style="text-align:center;font-size:12px;color:#6e6265;margin:8px 0 0;">Reply to this email to message ' + escapeHtml_(fx.awayTeam) + ' directly.</p>'
+      : '');
+
+  var plain = "Hi captain,\n\n" +
+    fx.awayTeam + " have confirmed their teas for " + fx.homeTeam + " v " + fx.awayTeam +
+    " on " + fx.matchdayLabel + " (" + fx.time + ").\n\n" +
+    "Opposition teas: " + awayTot + "\n" +
+    "Dietary / notes: " + awayDiet + "\n" +
+    "Combined match total: " + tot + " teas\n\n" +
+    "Open Home Captain Link: " + homeUrl + "\n" +
+    (isValidEmail_(fx.awayEmail) ? "\nReply to this email to message " + fx.awayTeam + " directly.\n" : "");
+
+  var opts = {
+    htmlBody: emailWrapper_("Salisbury Hockey Club", "Opposition Teas Confirmed", bodyHtml),
+    name: "Salisbury Hockey Club \u2014 Matchday Teas"
+  };
+  if (isValidEmail_(fx.awayEmail)) {
+    opts.replyTo = String(fx.awayEmail).trim().toLowerCase();
+  }
+  MailApp.sendEmail(capEmail, subject, plain, opts);
 }
 
 function sendHomeCaptainNudgeEmail_(fx, email, rsvpUrl, replyTo) {

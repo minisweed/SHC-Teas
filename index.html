@@ -581,17 +581,17 @@
         <div class="crest-box crest-box-lg">
           <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
         </div>
-        <span class="hero-pill">Coordinator Access</span>
+        <span class="hero-pill">Club Access</span>
         <h1 class="fs-xl fw-800 tight t-white">Matchday Teas &amp; Umpires</h1>
         <p class="fs-xs fw-600 t-white-soft">Salisbury Hockey Club</p>
       </div>
       <div class="card-pad stack-md">
-        <p class="fs-sm t-ink2 text-center">Enter the club coordinator PIN to view upcoming home fixtures, email opposition captains, and manage teas.</p>
+        <p class="fs-sm t-ink2 text-center">Enter the shared club PIN so captains &amp; reps can view home fixtures, email opposition captains, and manage teas.</p>
         <div id="pinError" class="hidden danger-box"></div>
 
         <form id="pinForm" class="stack-sm">
           <div>
-            <label for="pinInput" class="label" style="margin-bottom:6px;">Coordinator PIN</label>
+            <label for="pinInput" class="label" style="margin-bottom:6px;">Club PIN</label>
             <div class="input-wrap">
               <input id="pinInput" type="password" class="input input-pin" placeholder="Enter PIN" autocomplete="current-password" required>
               <button id="pinToggleBtn" type="button" class="pin-toggle">Show</button>
@@ -635,6 +635,7 @@
 
           <nav class="hero-nav" role="tablist" aria-label="Main views">
             <button type="button" data-tab="saturday" class="tab-btn active">Saturday</button>
+            <button type="button" data-tab="captains" class="tab-btn">Captains</button>
             <button type="button" data-tab="club-email" class="tab-btn">Club Teas Email</button>
             <button type="button" data-tab="captain" class="tab-btn">Captain Link</button>
           </nav>
@@ -683,7 +684,41 @@
       </div>
     </section>
 
-    <!-- TAB 2: CLUB TEAS EMAIL -->
+    <!-- TAB 2: TEAM CAPTAINS & REPLY-TO EMAILS -->
+    <section id="tab-captains" class="hidden stack-md">
+      <div class="card card-pad stack-md">
+        <div class="row-between" style="align-items:flex-start;">
+          <div>
+            <h2 class="fs-xl fw-800 tight t-ink">Team Captains &amp; Reply-To Emails</h2>
+            <p class="fs-sm t-ink2" style="margin-top:4px;">Assign a captain email to each team. Opposition email replies, RSVP confirmations, Wednesday nudges, and Tidworth guides go straight to that team’s captain (falls back to the coordinator email if left blank).</p>
+          </div>
+          <span id="captainsAssignedPill" class="pill pill-pending">0 assigned</span>
+        </div>
+
+        <div class="grid-2">
+          <div class="soft-box stack-sm">
+            <div class="label t-claret">Ladies</div>
+            <div id="ladiesCaptainsList" class="stack-sm"></div>
+          </div>
+          <div class="soft-box stack-sm">
+            <div class="label t-claret">Men’s</div>
+            <div id="mensCaptainsList" class="stack-sm"></div>
+          </div>
+        </div>
+
+        <div id="otherCaptainsWrap" class="hidden soft-box stack-sm">
+          <div class="label t-claret">Other Teams</div>
+          <div id="otherCaptainsList" class="grid-2"></div>
+        </div>
+
+        <div class="row-between divider-t" style="align-items:center;">
+          <button id="saveCaptainsBtn" type="button" class="btn-claret">Save Captain Emails</button>
+          <span class="fs-xs t-mute">Multiple captains or reps can edit using the shared Club PIN, or via their match’s Home Captain link.</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: CLUB TEAS EMAIL -->
     <section id="tab-club-email" class="hidden stack-lg">
       <div class="no-print card card-pad stack-md">
         <div class="row-between" style="align-items:flex-start;">
@@ -703,7 +738,7 @@
           <div class="stack-xs">
             <label for="coordEmailInput" class="label">Coordinator Reply-To Email</label>
             <input id="coordEmailInput" type="email" class="input" placeholder="hello@dave-hillier.co.uk">
-            <p class="fs-xs t-mute">Replies from opposition captains and weekly pending alerts go here.</p>
+            <p class="fs-xs t-mute">Fallback reply-to when a team has no captain assigned yet, plus weekly coordinator alerts.</p>
           </div>
         </div>
 
@@ -902,6 +937,18 @@
             <div id="mSavedChips" class="chip-wrap" style="margin-top:4px;"></div>
           </div>
           <div class="stack-xs">
+            <label for="mOppReplyTo" id="mOppReplyToLabel" class="label">Replies Go To (Team Captain)</label>
+            <input id="mOppReplyTo" type="email" class="input" placeholder="Coordinator fallback">
+            <div class="row-between" style="gap:8px;margin-top:2px;">
+              <span id="mOppReplyHint" class="fs-xs t-mute"></span>
+              <button id="mGoCaptainsBtn" type="button" class="btn-link">Manage all captains &rarr;</button>
+            </div>
+            <label id="mSaveCapWrap" class="hidden row fs-xs t-ink2" style="cursor:pointer;margin-top:4px;">
+              <input id="mSaveCapChk" type="checkbox">
+              <span id="mSaveCapLabel">Save as default captain email for this team</span>
+            </label>
+          </div>
+          <div class="stack-xs">
             <label for="mOppNote" class="label">Optional 1-Line Note</label>
             <input id="mOppNote" type="text" class="input" placeholder="e.g. Looking forward to hosting you!">
           </div>
@@ -1066,6 +1113,29 @@
         { label: "Gluten-free", key: "gf" },
         { label: "Dairy-free", key: "df" }
       ];
+
+      var SHC_LADIES_TEAMS = ["Ladies 1s", "Ladies 2s", "Ladies 3s", "Ladies 4s", "Ladies 5s", "Ladies 6s"];
+      var SHC_MENS_TEAMS = ["Men\u2019s 1s", "Men\u2019s 2s", "Men\u2019s 3s", "Men\u2019s 4s", "Striders", "Strollers"];
+
+      function normalizeTeamKey(name) {
+        return String(name == null ? "" : name)
+          .trim()
+          .replace(/[\u2018\u2019]/g, "'")
+          .replace(/\s+/g, " ")
+          .toLowerCase();
+      }
+
+      function getHomeCaptainEmail(teamName) {
+        var target = normalizeTeamKey(teamName);
+        if (!target) return "";
+        for (var i = 0; i < state.contacts.length; i++) {
+          var c = state.contacts[i];
+          if (c.type === "home_captain" && normalizeTeamKey(c.teamName) === target) {
+            return String(c.email || "").trim();
+          }
+        }
+        return "";
+      }
 
       var state = {
         mode: "pin", // "pin" | "app" | "rsvp"
@@ -1400,7 +1470,7 @@
 
       function setTab(tab) {
         state.activeTab = tab;
-        ["saturday", "club-email", "captain"].forEach(function (id) {
+        ["saturday", "captains", "club-email", "captain"].forEach(function (id) {
           document.getElementById("tab-" + id).classList.toggle("hidden", id !== tab);
         });
         document.querySelectorAll(".tab-btn").forEach(function (btn) {
@@ -1498,6 +1568,7 @@
                   (r.awayInviteSentAt ? '<div class="fs-xs t-claret fw-600">Invite already sent (' + esc(r.awayInviteSentAt) + ')</div>' : '') +
                   '<input id="pubOppEmail" type="email" class="input fs-sm" placeholder="opp.captain@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
                   '<button id="pubSendOpp" type="button" class="btn-soft w-full">Email Opposition RSVP Link</button>' +
+                  '<div class="fs-xs t-mute text-center">Opposition replies go to: <strong class="t-ink2">' + esc(r.captainEmail || "Club coordinator") + '</strong></div>' +
                 '</div>' +
               '</details>'
             : '');
@@ -1783,10 +1854,65 @@
         });
       }
 
+      /* ---------- Team Captains Tab ---------- */
+      function captainRowHtml(teamName, emailVal) {
+        return '<div class="stack-xs" style="gap:4px;">' +
+          '<label class="fs-xs fw-700 t-ink">' + esc(teamName) + '</label>' +
+          '<input type="email" data-cap-team="' + esc(teamName) + '" class="input fs-sm" placeholder="captain@club.example.uk" value="' + esc(emailVal) + '">' +
+        '</div>';
+      }
+
+      function renderCaptains() {
+        var activeEl = document.activeElement;
+        if (activeEl && activeEl.hasAttribute && activeEl.hasAttribute("data-cap-team")) {
+          return;
+        }
+        var knownKeys = {};
+        SHC_LADIES_TEAMS.forEach(function (t) { knownKeys[normalizeTeamKey(t)] = true; });
+        SHC_MENS_TEAMS.forEach(function (t) { knownKeys[normalizeTeamKey(t)] = true; });
+
+        var otherMap = {};
+        state.fixtures.forEach(function (fx) {
+          var k = normalizeTeamKey(fx.homeTeam);
+          if (k && !knownKeys[k] && !otherMap[k]) otherMap[k] = fx.homeTeam;
+        });
+        state.contacts.forEach(function (c) {
+          if (c.type === "home_captain") {
+            var k = normalizeTeamKey(c.teamName);
+            if (k && !knownKeys[k] && !otherMap[k]) otherMap[k] = c.teamName;
+          }
+        });
+        var otherTeams = Object.keys(otherMap).sort().map(function (k) { return otherMap[k]; });
+
+        document.getElementById("ladiesCaptainsList").innerHTML = SHC_LADIES_TEAMS.map(function (t) {
+          return captainRowHtml(t, getHomeCaptainEmail(t));
+        }).join("");
+        document.getElementById("mensCaptainsList").innerHTML = SHC_MENS_TEAMS.map(function (t) {
+          return captainRowHtml(t, getHomeCaptainEmail(t));
+        }).join("");
+        document.getElementById("otherCaptainsWrap").classList.toggle("hidden", otherTeams.length === 0);
+        document.getElementById("otherCaptainsList").innerHTML = otherTeams.map(function (t) {
+          return captainRowHtml(t, getHomeCaptainEmail(t));
+        }).join("");
+
+        var assigned = state.contacts.filter(function (c) {
+          return c.type === "home_captain" && String(c.email || "").trim();
+        }).length;
+        var pill = document.getElementById("captainsAssignedPill");
+        if (assigned > 0) {
+          pill.className = "pill pill-ready";
+          pill.innerHTML = '<span class="dot dot-green"></span>' + assigned + ' assigned';
+        } else {
+          pill.className = "pill pill-pending";
+          pill.innerHTML = '<span class="dot dot-amber"></span>0 assigned';
+        }
+      }
+
       /* ---------- Fixture Manage Modal ---------- */
       function openFixtureModal(fid, tab) {
         var fx = state.fixtures.find(function (f) { return f.fixtureId === fid; });
         if (!fx) return;
+        var savedCap = getHomeCaptainEmail(fx.homeTeam);
         state.modalFixtureId = fid;
         state.modalTab = tab || "teas";
         state.modalDraft = {
@@ -1798,6 +1924,9 @@
           homeDiet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes },
           keyHolder: fx.keyHolder || "",
           awayEmail: fx.awayEmail || "",
+          replyTo: savedCap,
+          saveCaptainEmail: false,
+          saveCapTouched: false,
           oppNote: "",
           autoRemind: fx.autoRemind !== false,
           umpSource: fx.umpSource,
@@ -1811,6 +1940,43 @@
       function closeFixtureModal() {
         document.getElementById("fixtureModal").classList.add("hidden");
         state.modalFixtureId = null;
+      }
+
+      function syncReplyToUi(fx) {
+        var d = state.modalDraft;
+        var savedCap = getHomeCaptainEmail(fx.homeTeam);
+        var trimmed = String(d.replyTo || "").trim();
+        var differs = trimmed !== "" && trimmed.toLowerCase() !== savedCap.toLowerCase();
+
+        document.getElementById("mOppReplyToLabel").textContent = "Replies Go To (" + fx.homeTeam + " Captain)";
+        var replyIn = document.getElementById("mOppReplyTo");
+        replyIn.placeholder = state.settings.COORDINATOR_EMAIL || "Coordinator fallback";
+        if (document.activeElement !== replyIn) replyIn.value = d.replyTo;
+
+        var hintEl = document.getElementById("mOppReplyHint");
+        if (savedCap && trimmed.toLowerCase() === savedCap.toLowerCase()) {
+          hintEl.textContent = "Saved default for " + fx.homeTeam;
+        } else if (!trimmed) {
+          hintEl.textContent = "Blank = falls back to " + (state.settings.COORDINATOR_EMAIL || "coordinator email");
+        } else if (!savedCap) {
+          hintEl.textContent = "No default captain saved for " + fx.homeTeam + " yet";
+        } else {
+          hintEl.textContent = "One-off override for this email";
+        }
+
+        var wrap = document.getElementById("mSaveCapWrap");
+        wrap.classList.toggle("hidden", !differs);
+        if (differs) {
+          if (!savedCap && !d.saveCapTouched) {
+            d.saveCaptainEmail = true;
+          }
+          document.getElementById("mSaveCapLabel").textContent = savedCap
+            ? ("Update default captain email for " + fx.homeTeam)
+            : ("Save as default captain email for " + fx.homeTeam);
+        } else {
+          d.saveCaptainEmail = false;
+        }
+        document.getElementById("mSaveCapChk").checked = !!d.saveCaptainEmail;
       }
 
       function renderModal() {
@@ -1845,6 +2011,7 @@
         // Email pane
         var oppIn = document.getElementById("mOppEmail");
         if (document.activeElement !== oppIn) oppIn.value = d.awayEmail;
+        syncReplyToUi(fx);
         document.getElementById("mOppRemind").checked = d.autoRemind;
 
         var oppContacts = state.contacts.filter(function (c) { return c.type === "opposition"; }).slice(0, 8);
@@ -1869,12 +2036,14 @@
 
       function renderOppPreview(fx) {
         var d = state.modalDraft;
+        var effectiveReplyTo = String(d.replyTo || "").trim() || getHomeCaptainEmail(fx.homeTeam) || String(state.settings.COORDINATOR_EMAIL || "").trim();
         var venueLine = d.venue === "tidworth"
           ? '<strong>Venue:</strong> Tidworth Oval (SP9 7SG) &middot; Parking W3W: ///caressing.aviators.badly<br><strong>Teas:</strong> Picnic Teas at Clarendon Social Club (SP9 7QA)'
           : '<strong>Venue:</strong> Skew Bridge Clubhouse, Wilton Road (SP2 9NY)<br><strong>Teas:</strong> Served in the clubhouse bar after the match';
         document.getElementById("mOppPreview").innerHTML =
           '<div class="fw-700 t-claret">Subject: Salisbury HC Matchday &amp; Teas RSVP — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
           '<div><strong>To:</strong> ' + esc(d.awayEmail || "opposition@club.example.uk") + '</div>' +
+          '<div><strong>Reply-To:</strong> ' + esc(effectiveReplyTo || "Not set") + '</div>' +
           '<div>Hi there, looking forward to hosting ' + esc(fx.awayTeam) + ' v ' + esc(fx.homeTeam) + '.</div>' +
           (d.oppNote.trim() ? '<div style="font-style:italic;">“' + esc(d.oppNote.trim()) + '”</div>' : '') +
           '<div>' + venueLine + '</div>' +
@@ -1902,6 +2071,7 @@
 
       function renderAll() {
         renderSaturday();
+        renderCaptains();
         renderClubEmail();
         renderCaptainSim();
       }
@@ -2170,10 +2340,60 @@
           .catch(function () { toast("Network error"); });
       });
 
+      document.getElementById("saveCaptainsBtn").addEventListener("click", function () {
+        var inputs = document.querySelectorAll("[data-cap-team]");
+        var list = [];
+        for (var i = 0; i < inputs.length; i++) {
+          var teamName = inputs[i].getAttribute("data-cap-team");
+          var email = inputs[i].value.trim().toLowerCase();
+          if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            toast("Invalid email address for " + teamName);
+            inputs[i].focus();
+            return;
+          }
+          list.push({ teamName: teamName, email: email });
+        }
+        if (state.demoMode) {
+          var kept = state.contacts.filter(function (c) { return c.type !== "home_captain"; });
+          list.forEach(function (entry) {
+            if (entry.email) kept.push({ type: "home_captain", teamName: entry.teamName, email: entry.email, updatedAt: new Date().toISOString() });
+          });
+          state.contacts = kept;
+          renderAll();
+          toast("Captain emails saved locally (preview)");
+          return;
+        }
+        var btn = this; btn.disabled = true; btn.textContent = "Saving…";
+        apiPost({ action: "saveCaptains", pin: state.pin, captains: list })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Save Captain Emails";
+            if (!res.ok) { toast(res.error || "Could not save captain emails"); return; }
+            applyDashboard(res);
+            toast("Captain emails saved");
+          })
+          .catch(function () {
+            btn.disabled = false; btn.textContent = "Save Captain Emails";
+            toast("Network error while saving");
+          });
+      });
+
       document.getElementById("mOppEmail").addEventListener("input", function (e) {
         state.modalDraft.awayEmail = e.target.value;
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
         if (fx) renderOppPreview(fx);
+      });
+      document.getElementById("mOppReplyTo").addEventListener("input", function (e) {
+        state.modalDraft.replyTo = e.target.value;
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
+        if (fx) { syncReplyToUi(fx); renderOppPreview(fx); }
+      });
+      document.getElementById("mSaveCapChk").addEventListener("change", function (e) {
+        state.modalDraft.saveCapTouched = true;
+        state.modalDraft.saveCaptainEmail = e.target.checked;
+      });
+      document.getElementById("mGoCaptainsBtn").addEventListener("click", function () {
+        closeFixtureModal();
+        setTab("captains");
       });
       document.getElementById("mOppNote").addEventListener("input", function (e) {
         state.modalDraft.oppNote = e.target.value;
@@ -2185,9 +2405,21 @@
       document.getElementById("mSendOppBtn").addEventListener("click", function () {
         var em = String(state.modalDraft.awayEmail || "").trim();
         if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+        var replyToVal = String(state.modalDraft.replyTo || "").trim();
+        if (replyToVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyToVal)) { toast("Enter a valid reply-to captain email"); return; }
+        var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
         if (state.demoMode) {
-          var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
-          if (fx) { fx.awayEmail = em; fx.inviteSentAt = "Just now"; }
+          if (fx) {
+            fx.awayEmail = em;
+            fx.inviteSentAt = "Just now";
+            if (state.modalDraft.saveCaptainEmail && replyToVal) {
+              var k = normalizeTeamKey(fx.homeTeam);
+              state.contacts = state.contacts.filter(function (c) {
+                return !(c.type === "home_captain" && normalizeTeamKey(c.teamName) === k);
+              });
+              state.contacts.push({ type: "home_captain", teamName: fx.homeTeam, email: replyToVal, updatedAt: new Date().toISOString() });
+            }
+          }
           closeFixtureModal(); renderAll(); toast("Invite previewed for " + em); return;
         }
         var btn = this; btn.disabled = true; btn.textContent = "Sending…";
@@ -2196,6 +2428,8 @@
           pin: state.pin,
           fixtureId: state.modalFixtureId,
           email: em,
+          replyTo: replyToVal,
+          saveCaptainEmail: !!state.modalDraft.saveCaptainEmail,
           note: state.modalDraft.oppNote,
           autoRemind: state.modalDraft.autoRemind
         }).then(function (res) {

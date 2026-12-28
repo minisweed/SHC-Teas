@@ -34,6 +34,9 @@ var FIXTURE_HEADERS = [
 var CONTACT_HEADERS = ["type", "teamName", "email", "updatedAt"];
 var AUDIT_HEADERS = ["timestamp", "actor", "action", "detail"];
 
+var DEFAULT_SKEW_BRIDGE_INFO = "Venue: Salisbury & South Wilts Sports Club, Wilton Road, SP2 9NY\nPost-match teas: Served in the clubhouse bar after the game.";
+var DEFAULT_TIDWORTH_INFO = "Pitch: 3 Hampshire Cross, Tidworth SP9 7SG\nParking: What3Words ///caressing.aviators.badly \u00b7 Extra parking outside Tidworth Barracks past the 3G Astro.\nPost-match teas: Picnic Teas at Clarendon Social Club (SP9 7QA) \u2014 free use for visiting sides; drinks available at the bar.";
+
 var DEFAULT_SETTINGS = [
   ["CLUB_TEAS_EMAIL", ""],
   ["AUTO_SEND_CLUB_THU", "TRUE"],
@@ -42,7 +45,10 @@ var DEFAULT_SETTINGS = [
   ["LOCK_AFTER_CLUB_EMAIL", "TRUE"],
   ["COORDINATOR_EMAIL", "hello@dave-hillier.co.uk"],
   ["SITE_URL", "https://teas.dave-hillier.co.uk"],
-  ["STATS_URL", "https://hockey.dave-hillier.co.uk/data/stats.json"]
+  ["STATS_URL", "https://hockey.dave-hillier.co.uk/data/stats.json"],
+  ["INVITE_EXTRA_INFO", ""],
+  ["INVITE_SKEW_BRIDGE_INFO", DEFAULT_SKEW_BRIDGE_INFO],
+  ["INVITE_TIDWORTH_INFO", DEFAULT_TIDWORTH_INFO]
 ];
 
 var SC_NEUTRAL_TEAMS = {
@@ -204,6 +210,25 @@ function clampInt_(val, min, max, fallback) {
 function cleanStr_(val, maxLen) {
   var s = String(val == null ? "" : val).trim();
   return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function cleanMultiline_(val, maxLen) {
+  var s = String(val == null ? "" : val).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  return s.length > maxLen ? s.slice(0, maxLen) : s;
+}
+
+function formatMultilineHtml_(text) {
+  var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  if (!raw) return "";
+  return raw.split("\n").map(function (line) {
+    var trimmed = line.trim();
+    if (!trimmed) return '<div style="height:6px;"></div>';
+    var m = trimmed.match(/^([A-Za-z0-9 &\/-]{2,28}):\s*(.*)$/);
+    if (m && !/^https?$/i.test(m[1])) {
+      return '<div><strong>' + escapeHtml_(m[1]) + ':</strong> ' + escapeHtml_(m[2]) + '</div>';
+    }
+    return '<div>' + escapeHtml_(trimmed) + '</div>';
+  }).join("");
 }
 
 function isValidEmail_(email) {
@@ -646,7 +671,10 @@ function buildDashboardPayload_() {
     fixtures: safeFixtures,
     settings: {
       CLUB_TEAS_EMAIL_SET: isValidEmail_(settings.CLUB_TEAS_EMAIL),
-      SITE_URL: settings.SITE_URL || "https://teas.dave-hillier.co.uk"
+      SITE_URL: settings.SITE_URL || "https://teas.dave-hillier.co.uk",
+      INVITE_EXTRA_INFO: settings.INVITE_EXTRA_INFO || "",
+      INVITE_SKEW_BRIDGE_INFO: settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO,
+      INVITE_TIDWORTH_INFO: settings.INVITE_TIDWORTH_INFO !== undefined ? settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO
     },
     contacts: oppContacts,
     adminConfigured: isAdminPinConfigured_()
@@ -664,7 +692,10 @@ function buildAdminPayload_() {
     AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
     AUTO_NUDGE_WED: toBool_(settings.AUTO_NUDGE_WED),
     AUTO_TIDWORTH_THU: toBool_(settings.AUTO_TIDWORTH_THU),
-    LOCK_AFTER_CLUB_EMAIL: toBool_(settings.LOCK_AFTER_CLUB_EMAIL)
+    LOCK_AFTER_CLUB_EMAIL: toBool_(settings.LOCK_AFTER_CLUB_EMAIL),
+    INVITE_EXTRA_INFO: settings.INVITE_EXTRA_INFO || "",
+    INVITE_SKEW_BRIDGE_INFO: settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO,
+    INVITE_TIDWORTH_INFO: settings.INVITE_TIDWORTH_INFO !== undefined ? settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO
   };
   base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
   return base;
@@ -1042,6 +1073,15 @@ function handleSaveSettings_(s) {
   ["AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL"].forEach(function (k) {
     if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
   });
+  if (s.INVITE_EXTRA_INFO !== undefined) {
+    updates.INVITE_EXTRA_INFO = cleanMultiline_(s.INVITE_EXTRA_INFO, 1500);
+  }
+  if (s.INVITE_SKEW_BRIDGE_INFO !== undefined) {
+    updates.INVITE_SKEW_BRIDGE_INFO = cleanMultiline_(s.INVITE_SKEW_BRIDGE_INFO, 1000);
+  }
+  if (s.INVITE_TIDWORTH_INFO !== undefined) {
+    updates.INVITE_TIDWORTH_INFO = cleanMultiline_(s.INVITE_TIDWORTH_INFO, 1000);
+  }
   saveSettingsMap_(updates);
   logAudit_("admin", "saveSettings", Object.keys(updates).join(", "));
   return buildAdminPayload_();
@@ -1479,33 +1519,43 @@ function emailWrapper_(badge, title, innerHtml) {
 }
 
 function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder) {
+  var settings = getSettings_();
   var shortD = formatShortDate_(fx.matchdayDate);
   var prefix = isReminder ? "Quick reminder: " : "";
   var subject = prefix + "Salisbury HC Matchday & Teas RSVP \u2014 " + shortD + " (" + fx.time + ")";
 
-  var venueHtml;
-  var venueText;
-  if (fx.venue === "tidworth") {
-    venueHtml =
-      '<div style="background:#fffaf0;border:1px solid #e7d4a5;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#5c4414;">' +
-        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#8a5e00;margin-bottom:4px;">Tidworth Oval &amp; Picnic Teas</div>' +
-        '<div><strong>Pitch:</strong> 3 Hampshire Cross, Tidworth <strong>SP9 7SG</strong></div>' +
-        '<div><strong>Parking:</strong> What3Words ///caressing.aviators.badly &middot; Extra parking outside Tidworth Barracks past the 3G Astro.</div>' +
-        '<div style="margin-top:4px;"><strong>Post-match teas:</strong> <strong>Picnic Teas</strong> at <strong>Clarendon Social Club (SP9 7QA)</strong> &mdash; free use for visiting sides; drinks available at the bar.</div>' +
-      '</div>';
-    venueText = "Venue: Tidworth Oval, 3 Hampshire Cross, Tidworth SP9 7SG\n" +
-      "Parking: ///caressing.aviators.badly (extra parking outside Tidworth Barracks past the 3G Astro)\n" +
-      "Teas: Picnic Teas at Clarendon Social Club (SP9 7QA) — free use; buy drinks at the bar.";
-  } else {
-    venueHtml =
-      '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#4c4346;">' +
-        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6f1a22;margin-bottom:4px;">Skew Bridge Clubhouse</div>' +
-        '<div><strong>Venue:</strong> Salisbury &amp; South Wilts Sports Club, Wilton Road, <strong>SP2 9NY</strong></div>' +
-        '<div style="margin-top:4px;"><strong>Post-match teas:</strong> Served in the clubhouse bar after the game.</div>' +
-      '</div>';
-    venueText = "Venue: Skew Bridge — Salisbury & South Wilts Sports Club, Wilton Road, SP2 9NY\n" +
-      "Teas: Served in the clubhouse bar after the match.";
+  var isTw = fx.venue === "tidworth";
+  var venueRaw = isTw
+    ? String(settings.INVITE_TIDWORTH_INFO !== undefined ? settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO).trim()
+    : String(settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO).trim();
+
+  var venueHtml = "";
+  var venueText = "";
+  if (venueRaw) {
+    if (isTw) {
+      venueHtml =
+        '<div style="background:#fffaf0;border:1px solid #e7d4a5;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#5c4414;">' +
+          '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#8a5e00;margin-bottom:4px;">Tidworth Oval &amp; Picnic Teas</div>' +
+          formatMultilineHtml_(venueRaw) +
+        '</div>';
+    } else {
+      venueHtml =
+        '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#4c4346;">' +
+          '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6f1a22;margin-bottom:4px;">Skew Bridge Clubhouse</div>' +
+          formatMultilineHtml_(venueRaw) +
+        '</div>';
+    }
+    venueText = venueRaw;
   }
+
+  var extraInfo = String(settings.INVITE_EXTRA_INFO || "").trim();
+  var extraHtml = extraInfo
+    ? '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:16px 0;font-size:13px;color:#4c4346;">' +
+        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6f1a22;margin-bottom:4px;">Matchday Information</div>' +
+        formatMultilineHtml_(extraInfo) +
+      '</div>'
+    : '';
+  var extraText = extraInfo ? ("Matchday Information:\n" + extraInfo) : "";
 
   var noteHtml = personalNote
     ? '<div style="border-left:3px solid #6f1a22;background:#faf8f6;padding:10px 14px;margin:12px 0;font-style:italic;color:#4c4346;">\u201C' + escapeHtml_(personalNote) + '\u201D</div>'
@@ -1522,6 +1572,7 @@ function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, 
     '</p>' +
     noteHtml +
     venueHtml +
+    extraHtml +
     '<div style="text-align:center;margin:22px 0 10px;">' +
       '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Confirm Your Teas (10 secs) &rarr;</a>' +
     '</div>' +
@@ -1530,13 +1581,17 @@ function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, 
       ? '<p style="text-align:center;font-size:12px;color:#6e6265;margin:8px 0 0;">Any questions or late changes? Simply reply to this email to contact the ' + escapeHtml_(fx.homeTeam) + ' captain.</p>'
       : '');
 
-  var plain = "Hi there,\n\n" +
+  var plainParts = [
+    "Hi there,",
     (isReminder ? "Quick nudge ahead of Saturday — could you confirm your tea numbers for " : "We're looking forward to hosting ") +
-    fx.awayTeam + " v " + fx.homeTeam + " on " + fx.matchdayLabel + " (" + fx.time + ").\n\n" +
-    (personalNote ? "\"" + personalNote + "\"\n\n" : "") +
-    venueText + "\n\n" +
-    "Confirm your teas (10 secs, no login): " + rsvpUrl + "\n" +
-    (replyTo ? "\nAny questions or late changes? Simply reply to this email to contact the " + fx.homeTeam + " captain.\n" : "");
+      fx.awayTeam + " v " + fx.homeTeam + " on " + fx.matchdayLabel + " (" + fx.time + ")."
+  ];
+  if (personalNote) plainParts.push("\"" + personalNote + "\"");
+  if (venueText) plainParts.push(venueText);
+  if (extraText) plainParts.push(extraText);
+  plainParts.push("Confirm your teas (10 secs, no login): " + rsvpUrl);
+  if (replyTo) plainParts.push("Any questions or late changes? Simply reply to this email to contact the " + fx.homeTeam + " captain.");
+  var plain = plainParts.join("\n\n") + "\n";
 
   var opts = {
     htmlBody: emailWrapper_("Salisbury Hockey Club", "Matchday Info & Teas RSVP", bodyHtml),

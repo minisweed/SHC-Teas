@@ -824,6 +824,46 @@
         </div>
 
         <div class="card card-pad stack-md">
+          <div>
+            <h2 class="fs-xl fw-800 tight t-ink">Opposition Invite Email Info</h2>
+            <p class="fs-sm t-ink2" style="margin-top:4px;">Edit the extra matchday information and venue details automatically included in opposition invite emails and Wednesday reminders.</p>
+          </div>
+
+          <div class="stack-xs">
+            <label for="inviteExtraInput" class="label">Extra Info for All Visiting Teams (Optional)</label>
+            <textarea id="inviteExtraInput" rows="4" class="input" style="resize:vertical;" placeholder="e.g. Kit colours (Salisbury wear claret &amp; navy), changing rooms, arrival times, parking or clubhouse notes..."></textarea>
+            <p class="fs-xs t-mute">Tip: Lines like <code>Kit: Claret &amp; white</code> automatically bold the label before the colon. Leave blank to omit the extra section.</p>
+          </div>
+
+          <div class="grid-2">
+            <div class="stack-xs">
+              <label for="inviteSkewInput" class="label">Skew Bridge Venue &amp; Teas Info</label>
+              <textarea id="inviteSkewInput" rows="4" class="input" style="resize:vertical;"></textarea>
+            </div>
+            <div class="stack-xs">
+              <label for="inviteTidworthInput" class="label">Tidworth Oval &amp; Picnic Teas Info</label>
+              <textarea id="inviteTidworthInput" rows="4" class="input" style="resize:vertical;"></textarea>
+            </div>
+          </div>
+
+          <div class="soft-box stack-xs">
+            <div class="row-between">
+              <span class="label" style="margin:0;">Live Email Preview</span>
+              <div class="seg-wrap">
+                <button id="invPrevSkewBtn" type="button" class="seg-btn active">Skew Bridge</button>
+                <button id="invPrevTwBtn" type="button" class="seg-btn">Tidworth Oval</button>
+              </div>
+            </div>
+            <div id="adminInvitePreview" class="stack-xs fs-xs t-ink2" style="margin-top:4px;"></div>
+          </div>
+
+          <div class="row">
+            <button id="saveInviteInfoBtn" type="button" class="btn-claret">Save Invite Info</button>
+            <button id="resetInviteDefaultsBtn" type="button" class="btn-soft">Reset Venue Defaults</button>
+          </div>
+        </div>
+
+        <div class="card card-pad stack-md">
           <div class="row-between" style="align-items:flex-start;">
             <div>
               <h2 class="fs-xl fw-800 tight t-ink">Team Captains &amp; Reply-To Emails</h2>
@@ -1184,6 +1224,23 @@
         return "";
       }
 
+      var DEFAULT_SKEW_BRIDGE_INFO = "Venue: Salisbury & South Wilts Sports Club, Wilton Road, SP2 9NY\nPost-match teas: Served in the clubhouse bar after the game.";
+      var DEFAULT_TIDWORTH_INFO = "Pitch: 3 Hampshire Cross, Tidworth SP9 7SG\nParking: What3Words ///caressing.aviators.badly \u00b7 Extra parking outside Tidworth Barracks past the 3G Astro.\nPost-match teas: Picnic Teas at Clarendon Social Club (SP9 7QA) \u2014 free use for visiting sides; drinks available at the bar.";
+
+      function formatMultilinePreviewHtml(text) {
+        var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+        if (!raw) return "";
+        return raw.split("\n").map(function (line) {
+          var trimmed = line.trim();
+          if (!trimmed) return '<div style="height:6px;"></div>';
+          var m = trimmed.match(/^([A-Za-z0-9 &\/-]{2,28}):\s*(.*)$/);
+          if (m && !/^https?$/i.test(m[1])) {
+            return '<div><strong>' + esc(m[1]) + ':</strong> ' + esc(m[2]) + '</div>';
+          }
+          return '<div>' + esc(trimmed) + '</div>';
+        }).join("");
+      }
+
       var state = {
         mode: "pin", // "pin" | "app" | "rsvp"
         demoMode: false,
@@ -1191,13 +1248,17 @@
         adminPin: "",
         adminUnlocked: false,
         adminConfigured: true,
+        adminInvitePrevVenue: "skew_bridge",
         adminSettings: null,
         captains: [],
         fixtures: [],
         contacts: [],
         settings: {
           CLUB_TEAS_EMAIL_SET: false,
-          SITE_URL: "https://teas.dave-hillier.co.uk"
+          SITE_URL: "https://teas.dave-hillier.co.uk",
+          INVITE_EXTRA_INFO: "",
+          INVITE_SKEW_BRIDGE_INFO: DEFAULT_SKEW_BRIDGE_INFO,
+          INVITE_TIDWORTH_INFO: DEFAULT_TIDWORTH_INFO
         },
         selectedDate: "",
         activeTab: "saturday",
@@ -1964,6 +2025,38 @@
         }
       }
 
+      function renderAdminInvitePreview() {
+        var box = document.getElementById("adminInvitePreview");
+        if (!box) return;
+        var s = state.adminSettings || state.settings;
+        var isTw = state.adminInvitePrevVenue === "tidworth";
+        document.getElementById("invPrevSkewBtn").classList.toggle("active", !isTw);
+        document.getElementById("invPrevTwBtn").classList.toggle("active", isTw);
+
+        var venueRaw = String(isTw
+          ? (s.INVITE_TIDWORTH_INFO !== undefined ? s.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO)
+          : (s.INVITE_SKEW_BRIDGE_INFO !== undefined ? s.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO)).trim();
+        var extraRaw = String(s.INVITE_EXTRA_INFO || "").trim();
+
+        var html = "";
+        if (venueRaw) {
+          html += '<div class="' + (isTw ? "gold-box" : "soft-box") + ' stack-xs" style="background:' + (isTw ? "#fffaf0" : "#ffffff") + ';padding:10px 12px;gap:2px;">' +
+            '<div class="label ' + (isTw ? "t-gold" : "t-claret") + '" style="font-size:10.5px;">' + (isTw ? "Tidworth Oval &amp; Picnic Teas" : "Skew Bridge Clubhouse") + '</div>' +
+            formatMultilinePreviewHtml(venueRaw) +
+          '</div>';
+        }
+        if (extraRaw) {
+          html += '<div class="soft-box stack-xs" style="background:#ffffff;padding:10px 12px;gap:2px;">' +
+            '<div class="label t-claret" style="font-size:10.5px;">Matchday Information</div>' +
+            formatMultilinePreviewHtml(extraRaw) +
+          '</div>';
+        }
+        if (!html) {
+          html = '<div class="t-mute">No extra venue or matchday information configured — only the match time and RSVP button will be sent.</div>';
+        }
+        box.innerHTML = html;
+      }
+
       function renderAdmin() {
         var navBtn = document.getElementById("adminNavBtn");
         if (navBtn) navBtn.textContent = state.adminUnlocked ? "Admin · Open" : "Admin";
@@ -1994,6 +2087,14 @@
         document.getElementById("optLockAfter").checked = !!s.LOCK_AFTER_CLUB_EMAIL;
         document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
         document.getElementById("optAutoTidworth").checked = !!s.AUTO_TIDWORTH_THU;
+
+        var exIn = document.getElementById("inviteExtraInput");
+        if (document.activeElement !== exIn) exIn.value = s.INVITE_EXTRA_INFO || "";
+        var skIn = document.getElementById("inviteSkewInput");
+        if (document.activeElement !== skIn) skIn.value = s.INVITE_SKEW_BRIDGE_INFO !== undefined ? s.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO;
+        var twIn = document.getElementById("inviteTidworthInput");
+        if (document.activeElement !== twIn) twIn.value = s.INVITE_TIDWORTH_INFO !== undefined ? s.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO;
+        renderAdminInvitePreview();
 
         renderCaptains();
       }
@@ -2147,16 +2248,32 @@
         } else {
           replyLabel = fx.hasCaptainEmail ? ("Assigned " + fx.homeTeam + " captain") : "Club coordinator";
         }
-        var venueLine = d.venue === "tidworth"
-          ? '<strong>Venue:</strong> Tidworth Oval (SP9 7SG) &middot; Parking W3W: ///caressing.aviators.badly<br><strong>Teas:</strong> Picnic Teas at Clarendon Social Club (SP9 7QA)'
-          : '<strong>Venue:</strong> Skew Bridge Clubhouse, Wilton Road (SP2 9NY)<br><strong>Teas:</strong> Served in the clubhouse bar after the match';
+        var src = (state.adminUnlocked && state.adminSettings) ? state.adminSettings : state.settings;
+        var isTw = d.venue === "tidworth";
+        var venueRaw = String(isTw
+          ? (src.INVITE_TIDWORTH_INFO !== undefined ? src.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO)
+          : (src.INVITE_SKEW_BRIDGE_INFO !== undefined ? src.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO)).trim();
+        var extraRaw = String(src.INVITE_EXTRA_INFO || "").trim();
+        var venueBlock = venueRaw
+          ? '<div class="' + (isTw ? "gold-box" : "soft-box") + '" style="background:' + (isTw ? "#fffaf0" : "#ffffff") + ';padding:8px 10px;">' +
+              '<div class="label ' + (isTw ? "t-gold" : "t-claret") + '" style="font-size:10px;margin-bottom:2px;">' + (isTw ? "Tidworth Oval &amp; Picnic Teas" : "Skew Bridge Clubhouse") + '</div>' +
+              formatMultilinePreviewHtml(venueRaw) +
+            '</div>'
+          : '';
+        var extraBlock = extraRaw
+          ? '<div class="soft-box" style="background:#ffffff;padding:8px 10px;">' +
+              '<div class="label t-claret" style="font-size:10px;margin-bottom:2px;">Matchday Information</div>' +
+              formatMultilinePreviewHtml(extraRaw) +
+            '</div>'
+          : '';
         document.getElementById("mOppPreview").innerHTML =
           '<div class="fw-700 t-claret">Subject: Salisbury HC Matchday &amp; Teas RSVP — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
           '<div><strong>To:</strong> ' + esc(d.awayEmail || "opposition@club.example.uk") + '</div>' +
           '<div><strong>Reply-To:</strong> ' + esc(replyLabel) + '</div>' +
           '<div>Hi there, looking forward to hosting ' + esc(fx.awayTeam) + ' v ' + esc(fx.homeTeam) + '.</div>' +
           (d.oppNote.trim() ? '<div style="font-style:italic;">“' + esc(d.oppNote.trim()) + '”</div>' : '') +
-          '<div>' + venueLine + '</div>' +
+          venueBlock +
+          extraBlock +
           '<div style="padding-top:4px;"><span class="pill" style="background:#6f1a22;color:#ffffff;">Confirm Your Teas (10 secs)</span></div>';
       }
 
@@ -2310,7 +2427,10 @@
             AUTO_SEND_CLUB_THU: true,
             AUTO_NUDGE_WED: true,
             AUTO_TIDWORTH_THU: true,
-            LOCK_AFTER_CLUB_EMAIL: true
+            LOCK_AFTER_CLUB_EMAIL: true,
+            INVITE_EXTRA_INFO: state.settings.INVITE_EXTRA_INFO || "",
+            INVITE_SKEW_BRIDGE_INFO: state.settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? state.settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO,
+            INVITE_TIDWORTH_INFO: state.settings.INVITE_TIDWORTH_INFO !== undefined ? state.settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO
           };
           renderAll();
           toast("Admin unlocked (preview)");
@@ -2456,6 +2576,73 @@
             toast("Settings saved");
           })
           .catch(function () { toast("Network error"); });
+      });
+
+      document.getElementById("inviteExtraInput").addEventListener("input", function (e) {
+        if (state.adminSettings) {
+          state.adminSettings.INVITE_EXTRA_INFO = e.target.value;
+          renderAdminInvitePreview();
+        }
+      });
+      document.getElementById("inviteSkewInput").addEventListener("input", function (e) {
+        if (state.adminSettings) {
+          state.adminSettings.INVITE_SKEW_BRIDGE_INFO = e.target.value;
+          renderAdminInvitePreview();
+        }
+      });
+      document.getElementById("inviteTidworthInput").addEventListener("input", function (e) {
+        if (state.adminSettings) {
+          state.adminSettings.INVITE_TIDWORTH_INFO = e.target.value;
+          renderAdminInvitePreview();
+        }
+      });
+      document.getElementById("invPrevSkewBtn").addEventListener("click", function () {
+        state.adminInvitePrevVenue = "skew_bridge";
+        renderAdminInvitePreview();
+      });
+      document.getElementById("invPrevTwBtn").addEventListener("click", function () {
+        state.adminInvitePrevVenue = "tidworth";
+        renderAdminInvitePreview();
+      });
+      document.getElementById("resetInviteDefaultsBtn").addEventListener("click", function () {
+        if (!state.adminUnlocked || !state.adminSettings) return;
+        state.adminSettings.INVITE_SKEW_BRIDGE_INFO = DEFAULT_SKEW_BRIDGE_INFO;
+        state.adminSettings.INVITE_TIDWORTH_INFO = DEFAULT_TIDWORTH_INFO;
+        document.getElementById("inviteSkewInput").value = DEFAULT_SKEW_BRIDGE_INFO;
+        document.getElementById("inviteTidworthInput").value = DEFAULT_TIDWORTH_INFO;
+        renderAdminInvitePreview();
+        toast("Venue defaults restored — tap Save Invite Info to apply");
+      });
+      document.getElementById("saveInviteInfoBtn").addEventListener("click", function () {
+        if (!state.adminUnlocked || !state.adminSettings) { toast("Unlock Admin Settings first"); return; }
+        if (state.demoMode) {
+          state.settings.INVITE_EXTRA_INFO = state.adminSettings.INVITE_EXTRA_INFO;
+          state.settings.INVITE_SKEW_BRIDGE_INFO = state.adminSettings.INVITE_SKEW_BRIDGE_INFO;
+          state.settings.INVITE_TIDWORTH_INFO = state.adminSettings.INVITE_TIDWORTH_INFO;
+          renderAdminInvitePreview();
+          toast("Opposition invite info saved locally (preview)");
+          return;
+        }
+        var btn = this; btn.disabled = true; btn.textContent = "Saving…";
+        apiPost({
+          action: "saveSettings",
+          adminPin: state.adminPin,
+          settings: {
+            INVITE_EXTRA_INFO: state.adminSettings.INVITE_EXTRA_INFO,
+            INVITE_SKEW_BRIDGE_INFO: state.adminSettings.INVITE_SKEW_BRIDGE_INFO,
+            INVITE_TIDWORTH_INFO: state.adminSettings.INVITE_TIDWORTH_INFO
+          }
+        })
+          .then(function (res) {
+            btn.disabled = false; btn.textContent = "Save Invite Info";
+            if (!res.ok) { toast(res.error || "Could not save invite info"); return; }
+            applyDashboard(res);
+            toast("Opposition invite info saved");
+          })
+          .catch(function () {
+            btn.disabled = false; btn.textContent = "Save Invite Info";
+            toast("Network error");
+          });
       });
 
       document.getElementById("sendClubNowBtn").addEventListener("click", function () {

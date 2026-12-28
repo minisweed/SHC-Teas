@@ -229,6 +229,79 @@ function formatShortDate_(isoDate) {
   return Utilities.formatDate(d, "UTC", "EEE d MMM");
 }
 
+function isDateObj_(val) {
+  return Object.prototype.toString.call(val) === "[object Date]" && !isNaN(val.getTime());
+}
+
+function pad2_(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+
+function normalizeDateCell_(val, tz) {
+  var zone = tz || "Europe/London";
+  if (isDateObj_(val)) {
+    return Utilities.formatDate(val, zone, "yyyy-MM-dd");
+  }
+  var s = String(val == null ? "" : val).trim();
+  if (!s) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  var months = {
+    jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
+    jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12"
+  };
+  var m = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b/i);
+  if (m) {
+    var mon = months[m[1].slice(0, 3).toLowerCase()];
+    if (mon) return m[3] + "-" + mon + "-" + pad2_(Number(m[2]));
+  }
+  var parsed = new Date(s);
+  if (!isNaN(parsed.getTime())) {
+    return Utilities.formatDate(parsed, zone, "yyyy-MM-dd");
+  }
+  return s;
+}
+
+function normalizeTimeCell_(val, displayVal, tz) {
+  var zone = tz || "Europe/London";
+  var disp = String(displayVal == null ? "" : displayVal).trim();
+  var m;
+  if (disp) {
+    m = disp.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+    if (m) return pad2_(Number(m[1])) + ":" + m[2];
+    m = disp.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+    if (m) {
+      var h = Number(m[1]) % 12;
+      if (m[3].toUpperCase() === "PM") h += 12;
+      return pad2_(h) + ":" + m[2];
+    }
+  }
+  if (isDateObj_(val)) {
+    return Utilities.formatDate(val, zone, "HH:mm");
+  }
+  var s = String(val == null ? "" : val).trim();
+  if (!s || /^tbc$/i.test(s)) return "TBC";
+  m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (m) return pad2_(Number(m[1])) + ":" + m[2];
+  m = s.match(/\b(\d{1,2}):(\d{2}):\d{2}\b/);
+  if (m) return pad2_(Number(m[1])) + ":" + m[2];
+  return s;
+}
+
+function normalizeStampCell_(val, tz) {
+  var zone = tz || "Europe/London";
+  if (isDateObj_(val)) {
+    return Utilities.formatDate(val, zone, "EEE HH:mm");
+  }
+  var s = String(val == null ? "" : val).trim();
+  if (s && /GMT|UTC/i.test(s)) {
+    var parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) {
+      return Utilities.formatDate(parsed, zone, "EEE HH:mm");
+    }
+  }
+  return s;
+}
+
 /**
  * Enforce SHC club naming rules:
  *   - Ladies with NO apostrophe ("Ladies 1s"–"Ladies 6s")
@@ -321,14 +394,22 @@ function saveSettingsMap_(updates) {
   });
 }
 
-function rowToFixture_(row) {
+function rowToFixture_(row, displayRow, tz) {
   var obj = {};
   FIXTURE_HEADERS.forEach(function (h, i) { obj[h] = row[i]; });
+  var timeIdx = FIXTURE_HEADERS.indexOf("time");
+  var cleanDate = normalizeDateCell_(obj.matchdayDate, tz);
+  var rawLabel = String(obj.matchdayLabel || "").trim();
+  var cleanLabel = (!rawLabel || /GMT|UTC|00:00:00/i.test(rawLabel))
+    ? formatMatchdayLabel_(cleanDate)
+    : rawLabel;
+  var cleanTime = normalizeTimeCell_(obj.time, displayRow ? displayRow[timeIdx] : null, tz);
+  var cleanUpdated = isDateObj_(obj.updatedAt) ? obj.updatedAt.toISOString() : String(obj.updatedAt || "");
   return {
     fixtureId: String(obj.fixtureId || ""),
-    matchdayDate: String(obj.matchdayDate || ""),
-    matchdayLabel: String(obj.matchdayLabel || formatMatchdayLabel_(obj.matchdayDate)),
-    time: String(obj.time || "TBC"),
+    matchdayDate: cleanDate,
+    matchdayLabel: cleanLabel,
+    time: cleanTime,
     section: obj.section === "women" ? "women" : "men",
     homeTeam: String(obj.homeTeam || ""),
     awayTeam: String(obj.awayTeam || ""),
@@ -353,18 +434,18 @@ function rowToFixture_(row) {
     awayNotes: String(obj.awayNotes || ""),
     awayConfirmed: toBool_(obj.awayConfirmed),
     awayEmail: String(obj.awayEmail || ""),
-    inviteSentAt: String(obj.inviteSentAt || ""),
+    inviteSentAt: normalizeStampCell_(obj.inviteSentAt, tz),
     inviteCount: clampInt_(obj.inviteCount, 0, 99, 0),
     autoRemind: toBool_(obj.autoRemind),
-    reminderSentAt: String(obj.reminderSentAt || ""),
+    reminderSentAt: normalizeStampCell_(obj.reminderSentAt, tz),
     umpSource: obj.umpSource === "sc" ? "sc" : "shc",
     umpires: String(obj.umpires || "TBC"),
     keyHolder: String(obj.keyHolder || ""),
     homeToken: String(obj.homeToken || ""),
     awayToken: String(obj.awayToken || ""),
     locked: toBool_(obj.locked),
-    clubEmailSentAt: String(obj.clubEmailSentAt || ""),
-    updatedAt: String(obj.updatedAt || "")
+    clubEmailSentAt: normalizeStampCell_(obj.clubEmailSentAt, tz),
+    updatedAt: cleanUpdated
   };
 }
 
@@ -374,14 +455,40 @@ function fixtureToRow_(fx) {
   });
 }
 
+function setPlainTextDateCols_(sheet, rowIndex) {
+  var dateCell = sheet.getRange(rowIndex, 2);
+  if (dateCell && dateCell.setNumberFormat) {
+    dateCell.setNumberFormat("@");
+  }
+  var timeCell = sheet.getRange(rowIndex, 4);
+  if (timeCell && timeCell.setNumberFormat) {
+    timeCell.setNumberFormat("@");
+  }
+}
+
+function appendFixtureRow_(sheet, fx) {
+  var nextRow = sheet.getLastRow() + 1;
+  if (sheet.getMaxRows && nextRow > sheet.getMaxRows()) {
+    sheet.insertRowAfter(sheet.getMaxRows());
+  }
+  setPlainTextDateCols_(sheet, nextRow);
+  sheet.getRange(nextRow, 1, 1, FIXTURE_HEADERS.length).setValues([fixtureToRow_(fx)]);
+}
+
 function readAllFixtures_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
-  var rows = sheet.getDataRange().getValues();
+  var tz = (ss.getSpreadsheetTimeZone && ss.getSpreadsheetTimeZone()) || "Europe/London";
+  var range = sheet.getDataRange();
+  var rows = range.getValues();
+  var dispRows = range.getDisplayValues ? range.getDisplayValues() : null;
   var out = [];
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0] || "").trim()) {
-      out.push({ rowIndex: i + 1, fixture: rowToFixture_(rows[i]) });
+      out.push({
+        rowIndex: i + 1,
+        fixture: rowToFixture_(rows[i], dispRows ? dispRows[i] : null, tz)
+      });
     }
   }
   return out;
@@ -416,6 +523,7 @@ function updateFixtureRow_(rowIndex, fx) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
   fx.updatedAt = formatIsoNow_();
+  setPlainTextDateCols_(sheet, rowIndex);
   sheet.getRange(rowIndex, 1, 1, FIXTURE_HEADERS.length).setValues([fixtureToRow_(fx)]);
 }
 
@@ -775,7 +883,7 @@ function handleSaveFixture_(data) {
       clubEmailSentAt: "",
       updatedAt: formatIsoNow_()
     };
-    sheet.appendRow(fixtureToRow_(newFx));
+    appendFixtureRow_(sheet, newFx);
     logAudit_("coordinator", "createFixture", "Added " + newFx.homeTeam + " v " + newFx.awayTeam + " on " + date);
   }
 
@@ -957,6 +1065,17 @@ function syncFixturesFromStats() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
   var existingList = readAllFixtures_();
+  var rawRows = sheet.getDataRange().getValues();
+  var needsFormatByRow = {};
+  for (var r = 1; r < rawRows.length; r++) {
+    var dCell = rawRows[r][1];
+    var tCell = rawRows[r][3];
+    if (isDateObj_(dCell) || isDateObj_(tCell) ||
+        /GMT|UTC|1899/i.test(String(dCell == null ? "" : dCell)) ||
+        /GMT|UTC|1899/i.test(String(tCell == null ? "" : tCell))) {
+      needsFormatByRow[r + 1] = true;
+    }
+  }
   var byId = {};
   existingList.forEach(function (e) { byId[e.fixture.fixtureId] = e; });
 
@@ -980,7 +1099,7 @@ function syncFixturesFromStats() {
     if (byId[fid]) {
       var entry = byId[fid];
       var fx = entry.fixture;
-      var changed = false;
+      var changed = !!needsFormatByRow[entry.rowIndex];
       if (fx.time !== timeStr) { fx.time = timeStr; changed = true; }
       if (fx.division !== cleanStr_(g.division, 120)) { fx.division = cleanStr_(g.division, 120); changed = true; }
       if (fx.venue !== venue && !fx.homeConfirmed) {
@@ -1028,7 +1147,7 @@ function syncFixturesFromStats() {
         clubEmailSentAt: "",
         updatedAt: formatIsoNow_()
       };
-      sheet.appendRow(fixtureToRow_(newFx));
+      appendFixtureRow_(sheet, newFx);
       added++;
     }
   });

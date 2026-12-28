@@ -1132,7 +1132,75 @@
         return name;
       }
 
+      function pad2(n) { return n < 10 ? "0" + n : String(n); }
+
+      function normalizeDateStr(raw) {
+        var s = String(raw == null ? "" : raw).trim();
+        if (!s) return "";
+        if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+        var months = {
+          jan: "01", feb: "02", mar: "03", apr: "04", may: "05", jun: "06",
+          jul: "07", aug: "08", sep: "09", oct: "10", nov: "11", dec: "12"
+        };
+        var m = s.match(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+(\d{1,2}),?\s+(\d{4})\b/i);
+        if (m) {
+          var mon = months[m[1].slice(0, 3).toLowerCase()];
+          if (mon) return m[3] + "-" + mon + "-" + pad2(Number(m[2]));
+        }
+        var d = new Date(s);
+        if (!isNaN(d.getTime())) {
+          return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+        }
+        return s;
+      }
+
+      function normalizeTimeStr(raw) {
+        var s = String(raw == null ? "" : raw).trim();
+        if (!s || /^tbc$/i.test(s)) return "TBC";
+        var m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+        if (m) return pad2(Number(m[1])) + ":" + m[2];
+        m = s.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+        if (m) {
+          var h = Number(m[1]) % 12;
+          if (m[3].toUpperCase() === "PM") h += 12;
+          return pad2(h) + ":" + m[2];
+        }
+        m = s.match(/\b(\d{1,2}):(\d{2}):\d{2}\b/);
+        if (m) return pad2(Number(m[1])) + ":" + m[2];
+        return s;
+      }
+
+      function normalizeStampStr(raw) {
+        var s = String(raw == null ? "" : raw).trim();
+        if (!s) return "";
+        if (/GMT|UTC/i.test(s)) {
+          var d = new Date(s);
+          if (!isNaN(d.getTime())) {
+            var wd = d.toLocaleDateString("en-GB", { weekday: "short", timeZone: "Europe/London" });
+            var tm = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "Europe/London" });
+            return wd + " " + tm;
+          }
+        }
+        return s;
+      }
+
+      function normalizeFixture(fx) {
+        if (!fx) return fx;
+        var out = Object.assign({}, fx);
+        out.matchdayDate = normalizeDateStr(out.matchdayDate);
+        var rawLabel = String(out.matchdayLabel || "").trim();
+        out.matchdayLabel = (!rawLabel || /GMT|UTC|00:00:00/i.test(rawLabel))
+          ? formatDayLabel(out.matchdayDate)
+          : rawLabel;
+        out.time = normalizeTimeStr(out.time);
+        if (out.inviteSentAt !== undefined) out.inviteSentAt = normalizeStampStr(out.inviteSentAt);
+        if (out.reminderSentAt !== undefined) out.reminderSentAt = normalizeStampStr(out.reminderSentAt);
+        if (out.clubEmailSentAt !== undefined) out.clubEmailSentAt = normalizeStampStr(out.clubEmailSentAt);
+        return out;
+      }
+
       function formatDayLabel(iso) {
+        iso = normalizeDateStr(iso);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
         var p = iso.split("-");
         var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
@@ -1144,6 +1212,7 @@
       }
 
       function formatShortDate(iso) {
+        iso = normalizeDateStr(iso);
         if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
         var p = iso.split("-");
         var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
@@ -1246,7 +1315,7 @@
       }
 
       function applyDashboard(res) {
-        if (res.fixtures) state.fixtures = res.fixtures;
+        if (res.fixtures) state.fixtures = res.fixtures.map(normalizeFixture);
         if (res.settings) state.settings = Object.assign({}, state.settings, res.settings);
         if (res.contacts) state.contacts = res.contacts;
         ensureSelectedDate();
@@ -1356,7 +1425,7 @@
               document.getElementById("pubBody").innerHTML = '<div class="danger-box">' + esc(res.error || "This RSVP link is invalid or expired.") + '</div>';
               return;
             }
-            state.pubRsvp = res.rsvp;
+            state.pubRsvp = normalizeFixture(res.rsvp);
             state.pubRsvp.token = token;
             state.pubDraft = {
               players: res.rsvp.players,
@@ -1448,7 +1517,7 @@
             apiPost({ action: "sendOppositionEmail", token: r.token, email: em, autoRemind: true })
               .then(function (res) {
                 if (!res.ok) { toast(res.error || "Could not send invite"); btn.disabled = false; btn.textContent = "Email Opposition RSVP Link"; return; }
-                state.pubRsvp = res.rsvp; state.pubRsvp.token = r.token;
+                state.pubRsvp = normalizeFixture(res.rsvp); state.pubRsvp.token = r.token;
                 toast(res.message || "Invite sent!");
                 renderPublicRsvp();
               })
@@ -1468,7 +1537,7 @@
             keyHolder: d.keyHolder
           }).then(function (res) {
             if (!res.ok) { toast(res.error || "Could not save"); btn.disabled = false; renderPublicRsvp(); return; }
-            state.pubRsvp = res.rsvp; state.pubRsvp.token = r.token;
+            state.pubRsvp = normalizeFixture(res.rsvp); state.pubRsvp.token = r.token;
             toast("Confirmed! Thanks.");
             renderPublicRsvp();
           }).catch(function () { toast("Network error"); btn.disabled = false; renderPublicRsvp(); });

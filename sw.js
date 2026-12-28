@@ -1,5 +1,5 @@
 /* Lightweight service worker for SHC-Teas (never caches Apps Script API calls) */
-var CACHE_NAME = "shc-teas-v3";
+var CACHE_NAME = "shc-teas-v4";
 var SHELL_ASSETS = [
   "./",
   "./index.html",

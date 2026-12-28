@@ -11,7 +11,7 @@
   <link rel="icon" type="image/png" href="./shc-logo.png">
   <link rel="apple-touch-icon" href="./icon-192.png">
   <title>Salisbury HC — Matchday Teas &amp; Umpires</title>
-  <script src="./config.js"></script>
+  <script src="./config.js?v=2"></script>
   <style>
     *, *::before, *::after { box-sizing: border-box; }
     html, body {
@@ -2179,7 +2179,7 @@
       /* ---------- Service Worker ---------- */
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
-          navigator.serviceWorker.register("./sw.js").catch(function () {});
+          navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(function () {});
         });
       }
 

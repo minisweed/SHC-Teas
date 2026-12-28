@@ -1,9 +1,8 @@
 /* Lightweight service worker for SHC-Teas (never caches Apps Script API calls) */
-var CACHE_NAME = "shc-teas-v2";
+var CACHE_NAME = "shc-teas-v3";
 var SHELL_ASSETS = [
   "./",
   "./index.html",
-  "./config.js",
   "./manifest.json",
   "./shc-logo.png",
   "./icon-192.png",
@@ -39,12 +38,14 @@ self.addEventListener("fetch", function (event) {
   var url = req.url;
   if (url.indexOf("script.google.com") !== -1 ||
       url.indexOf("googleusercontent.com") !== -1 ||
-      url.indexOf("stats.json") !== -1) {
+      url.indexOf("stats.json") !== -1 ||
+      url.indexOf("config.js") !== -1) {
     return;
   }
 
+  var fetchPromise = req.mode === "navigate" ? fetch(req, { cache: "no-cache" }) : fetch(req);
   event.respondWith(
-    fetch(req).then(function (resp) {
+    fetchPromise.then(function (resp) {
       if (resp && resp.status === 200 && resp.type === "basic") {
         var copy = resp.clone();
         caches.open(CACHE_NAME).then(function (cache) {

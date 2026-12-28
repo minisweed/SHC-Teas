@@ -54,6 +54,8 @@
       .grid-2-keep { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     }
     .grid-2-keep { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+    .cap-fields { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
+    @media (max-width: 680px) { .cap-fields { grid-template-columns: 1fr; } }
 
     /* Typography */
     .t-ink { color: #171314; }
@@ -825,25 +827,46 @@
 
         <div class="card card-pad stack-md">
           <div>
-            <h2 class="fs-xl fw-800 tight t-ink">Opposition Invite Email Info</h2>
-            <p class="fs-sm t-ink2" style="margin-top:4px;">Edit the extra matchday information and venue details automatically included in opposition invite emails and Wednesday reminders.</p>
-          </div>
-
-          <div class="stack-xs">
-            <label for="inviteExtraInput" class="label">Extra Info for All Visiting Teams (Optional)</label>
-            <textarea id="inviteExtraInput" rows="4" class="input" style="resize:vertical;" placeholder="e.g. Kit colours (Salisbury wear claret &amp; navy), changing rooms, arrival times, parking or clubhouse notes..."></textarea>
-            <p class="fs-xs t-mute">Tip: Lines like <code>Kit: Claret &amp; white</code> automatically bold the label before the colon. Leave blank to omit the extra section.</p>
+            <h2 class="fs-xl fw-800 tight t-ink">Opposition Invite Email Template</h2>
+            <p class="fs-sm t-ink2" style="margin-top:4px;">Dates, start times, teams, Tuesday 5pm teas deadline, and each team’s captain details (with CC) are auto-filled automatically. Edit any reusable wording below.</p>
           </div>
 
           <div class="grid-2">
             <div class="stack-xs">
-              <label for="inviteSkewInput" class="label">Skew Bridge Venue &amp; Teas Info</label>
-              <textarea id="inviteSkewInput" rows="4" class="input" style="resize:vertical;"></textarea>
+              <label for="inviteSignOffInput" class="label">Sign-Off Name</label>
+              <input id="inviteSignOffInput" type="text" class="input" placeholder="e.g. Your name or Salisbury Hockey Club">
             </div>
             <div class="stack-xs">
-              <label for="inviteTidworthInput" class="label">Tidworth Oval &amp; Picnic Teas Info</label>
-              <textarea id="inviteTidworthInput" rows="4" class="input" style="resize:vertical;"></textarea>
+              <label for="inviteKitInput" class="label">Home Kit Line</label>
+              <textarea id="inviteKitInput" rows="2" class="input" style="resize:vertical;"></textarea>
             </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="stack-xs">
+              <label for="inviteSkewInput" class="label">Skew Bridge Venue Info</label>
+              <textarea id="inviteSkewInput" rows="3" class="input" style="resize:vertical;"></textarea>
+            </div>
+            <div class="stack-xs">
+              <label for="inviteTidworthInput" class="label">Tidworth Oval Venue Info</label>
+              <textarea id="inviteTidworthInput" rows="3" class="input" style="resize:vertical;"></textarea>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="stack-xs">
+              <label for="inviteUmpShcInput" class="label">Umpires Line (SHC Club Umpires)</label>
+              <textarea id="inviteUmpShcInput" rows="2" class="input" style="resize:vertical;"></textarea>
+            </div>
+            <div class="stack-xs">
+              <label for="inviteUmpScInput" class="label">Umpires Line (SC Appointed)</label>
+              <textarea id="inviteUmpScInput" rows="2" class="input" style="resize:vertical;"></textarea>
+            </div>
+          </div>
+
+          <div class="stack-xs">
+            <label for="inviteExtraInput" class="label">Extra Info for All Visiting Teams (Optional)</label>
+            <textarea id="inviteExtraInput" rows="3" class="input" style="resize:vertical;" placeholder="Any additional matchday notes (leave blank to omit)..."></textarea>
           </div>
 
           <div class="soft-box stack-xs">
@@ -854,25 +877,25 @@
                 <button id="invPrevTwBtn" type="button" class="seg-btn">Tidworth Oval</button>
               </div>
             </div>
-            <div id="adminInvitePreview" class="stack-xs fs-xs t-ink2" style="margin-top:4px;"></div>
+            <div id="adminInvitePreview" class="soft-box stack-xs fs-xs t-ink2" style="background:#ffffff;margin-top:6px;gap:8px;line-height:1.5;"></div>
           </div>
 
           <div class="row">
-            <button id="saveInviteInfoBtn" type="button" class="btn-claret">Save Invite Info</button>
-            <button id="resetInviteDefaultsBtn" type="button" class="btn-soft">Reset Venue Defaults</button>
+            <button id="saveInviteInfoBtn" type="button" class="btn-claret">Save Invite Template</button>
+            <button id="resetInviteDefaultsBtn" type="button" class="btn-soft">Reset Defaults</button>
           </div>
         </div>
 
         <div class="card card-pad stack-md">
           <div class="row-between" style="align-items:flex-start;">
             <div>
-              <h2 class="fs-xl fw-800 tight t-ink">Team Captains &amp; Reply-To Emails</h2>
-              <p class="fs-sm t-ink2" style="margin-top:4px;">Assign a captain email to each team. Opposition email replies, RSVP confirmations, Wednesday nudges, and Tidworth guides go straight to that team’s captain (falls back to the coordinator email if left blank).</p>
+              <h2 class="fs-xl fw-800 tight t-ink">Team Captains &amp; Contact Details</h2>
+              <p class="fs-sm t-ink2" style="margin-top:4px;">Assign each team’s captain name, phone number, and email. They are auto-filled into opposition invite emails, CC’d &amp; set as Reply-To, notified on opposition RSVPs, and sent Wednesday nudges / Tidworth guides.</p>
             </div>
             <span id="captainsAssignedPill" class="pill pill-pending">0 assigned</span>
           </div>
 
-          <div class="grid-2">
+          <div class="stack-md">
             <div class="soft-box stack-sm">
               <div class="label t-claret">Ladies</div>
               <div id="ladiesCaptainsList" class="stack-sm"></div>
@@ -885,11 +908,11 @@
 
           <div id="otherCaptainsWrap" class="hidden soft-box stack-sm">
             <div class="label t-claret">Other Teams</div>
-            <div id="otherCaptainsList" class="grid-2"></div>
+            <div id="otherCaptainsList" class="stack-sm"></div>
           </div>
 
           <div class="row-between divider-t" style="align-items:center;">
-            <button id="saveCaptainsBtn" type="button" class="btn-claret">Save Captain Emails</button>
+            <button id="saveCaptainsBtn" type="button" class="btn-claret">Save Captain Details</button>
             <span class="fs-xs t-mute">Hidden from shared Club PIN users and public RSVP links.</span>
           </div>
         </div>
@@ -1211,21 +1234,35 @@
           .toLowerCase();
       }
 
-      function getHomeCaptainEmail(teamName) {
-        if (!state.adminUnlocked) return "";
+      function getHomeCaptainContact(teamName) {
+        if (!state.adminUnlocked) return null;
         var target = normalizeTeamKey(teamName);
-        if (!target) return "";
+        if (!target) return null;
         for (var i = 0; i < state.captains.length; i++) {
           var c = state.captains[i];
           if (normalizeTeamKey(c.teamName) === target) {
-            return String(c.email || "").trim();
+            return {
+              teamName: c.teamName,
+              contactName: String(c.contactName || "").trim(),
+              phone: String(c.phone || "").trim(),
+              email: String(c.email || "").trim()
+            };
           }
         }
-        return "";
+        return null;
       }
 
-      var DEFAULT_SKEW_BRIDGE_INFO = "Venue: Salisbury & South Wilts Sports Club, Wilton Road, SP2 9NY\nPost-match teas: Served in the clubhouse bar after the game.";
-      var DEFAULT_TIDWORTH_INFO = "Pitch: 3 Hampshire Cross, Tidworth SP9 7SG\nParking: What3Words ///caressing.aviators.badly \u00b7 Extra parking outside Tidworth Barracks past the 3G Astro.\nPost-match teas: Picnic Teas at Clarendon Social Club (SP9 7QA) \u2014 free use for visiting sides; drinks available at the bar.";
+      function getHomeCaptainEmail(teamName) {
+        var c = getHomeCaptainContact(teamName);
+        return (c && c.email) ? c.email : "";
+      }
+
+      var DEFAULT_SKEW_BRIDGE_INFO = "Salisbury & South Wilts Sports Club, Skewbridge, Wilton Road, Salisbury SP2 9NY. Parking and changing facilities are both available on-site, close to the pitch.";
+      var DEFAULT_TIDWORTH_INFO = "Tidworth Oval, 3 Hampshire Cross, Tidworth SP9 7SG. Gate What3Words: ///caressing.aviators.badly (overflow parking outside Tidworth Barracks past the 3G Astro). Post-match picnic teas are at Clarendon Social Club (SP9 7QA) \u2014 free use for visiting sides; drinks available at the bar.";
+      var DEFAULT_UMPIRES_SHC = "we will provide two umpires unless you tell us otherwise. Names will be confirmed on GMS ahead of the fixture.";
+      var DEFAULT_UMPIRES_SC = "South Central neutral umpires are appointed for this fixture. Names will be confirmed on GMS ahead of the fixture.";
+      var DEFAULT_KIT_INFO = "Salisbury will be playing in their home kit which comprises of maroon/dark red tops, black shorts and black socks.";
+      var DEFAULT_SIGN_OFF = "Salisbury Hockey Club";
 
       function formatMultilinePreviewHtml(text) {
         var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
@@ -1239,6 +1276,108 @@
           }
           return '<div>' + esc(trimmed) + '</div>';
         }).join("");
+      }
+
+      function formatCommaDate(iso) {
+        iso = normalizeDateStr(iso);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
+        var p = iso.split("-");
+        var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+        return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+      }
+
+      function formatSlashDate(iso) {
+        iso = normalizeDateStr(iso);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return iso || "";
+        var p = iso.split("-");
+        return p[2] + "/" + p[1] + "/" + p[0].slice(2);
+      }
+
+      function formatMatchWeekday(iso) {
+        iso = normalizeDateStr(iso);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "Saturday";
+        var p = iso.split("-");
+        var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+        return d.toLocaleDateString("en-GB", { weekday: "long", timeZone: "UTC" });
+      }
+
+      function formatTeasDeadlineDate(iso) {
+        iso = normalizeDateStr(iso);
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso || "")) return "Tuesday";
+        var p = iso.split("-");
+        var d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2]), 12));
+        var dow = d.getUTCDay();
+        var back = (dow - 2 + 7) % 7 || 7;
+        d.setUTCDate(d.getUTCDate() - back);
+        return d.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
+      }
+
+      function formatFullSalisburyTeam(homeTeam) {
+        var t = String(homeTeam || "").trim();
+        if (!t) return "Salisbury";
+        return /^salisbury\b/i.test(t) ? t : ("Salisbury " + t);
+      }
+
+      function buildCaptainPreviewHtml(fullHome, cap, ccOverride) {
+        var name = cap ? String(cap.contactName || "").trim() : "";
+        var phone = cap ? String(cap.phone || "").trim() : "";
+        var email = (ccOverride && String(ccOverride).trim()) || (cap ? String(cap.email || "").trim() : "");
+        var hasCc = Boolean(ccOverride && String(ccOverride).trim());
+        if (!name && !phone && !email) return "";
+        var first = name ? name.split(/\s+/)[0] : "";
+        var ccNote = hasCc ? (" " + esc(first || "They") + (first ? " is" : " are") + " cc’d into this email.") : "";
+        var mail = email ? '<a href="mailto:' + esc(email) + '">' + esc(email) + '</a>' : "";
+        if (name && phone && email) return "The " + esc(fullHome) + " captain/contact is <strong>" + esc(name) + "</strong>. Their contact number is " + esc(phone) + " and email is " + mail + " should you need them." + ccNote;
+        if (name && email) return "The " + esc(fullHome) + " captain/contact is <strong>" + esc(name) + "</strong> (" + mail + ") should you need them." + ccNote;
+        if (name && phone) return "The " + esc(fullHome) + " captain/contact is <strong>" + esc(name) + "</strong>. Their contact number is " + esc(phone) + " should you need them.";
+        if (name) return "The " + esc(fullHome) + " captain/contact is <strong>" + esc(name) + "</strong>.";
+        if (phone && email) return "The " + esc(fullHome) + " captain/contact number is " + esc(phone) + " and email is " + mail + " should you need them." + ccNote;
+        if (phone) return "The " + esc(fullHome) + " captain/contact number is " + esc(phone) + " should you need it.";
+        return "The " + esc(fullHome) + " captain/contact email is " + mail + " should you need it." + ccNote;
+      }
+
+      function buildInvitePreviewHtml(opts) {
+        var s = opts.src;
+        var isTw = opts.venue === "tidworth";
+        var fullHome = formatFullSalisburyTeam(opts.homeTeam);
+        var commaDate = formatCommaDate(opts.matchdayDate);
+        var slashDate = formatSlashDate(opts.matchdayDate);
+        var weekday = formatMatchWeekday(opts.matchdayDate);
+        var deadline = formatTeasDeadlineDate(opts.matchdayDate);
+        var venueRaw = String(isTw
+          ? (s.INVITE_TIDWORTH_INFO !== undefined ? s.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO)
+          : (s.INVITE_SKEW_BRIDGE_INFO !== undefined ? s.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO)).trim();
+        var umpRaw = String(opts.umpSource === "sc"
+          ? (s.INVITE_UMPIRES_SC !== undefined ? s.INVITE_UMPIRES_SC : DEFAULT_UMPIRES_SC)
+          : (s.INVITE_UMPIRES_SHC !== undefined ? s.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC)).trim();
+        var kitRaw = String(s.INVITE_KIT_INFO !== undefined ? s.INVITE_KIT_INFO : DEFAULT_KIT_INFO).trim();
+        var extraRaw = String(s.INVITE_EXTRA_INFO || "").trim();
+        var signOff = String(s.INVITE_SIGN_OFF !== undefined ? s.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF).trim() || DEFAULT_SIGN_OFF;
+        var teasLine = opts.teasMode === "no"
+          ? "<strong>Teas:</strong> please note there are no post-match teas arranged for this fixture."
+          : ("<strong>Teas:</strong> " + (opts.teasMode === "picnic"
+              ? "picnic teas will be provided for your team after the match at Clarendon Social Club (SP9 7QA)."
+              : "teas will be provided for your team after the match.") +
+            " Please can you confirm numbers requiring teas, along with any details of dietary requirements or food allergies, by <strong>5pm on " + esc(deadline) + "</strong>. If you are not staying for teas, then please also confirm that by email or using the link below before that date and time.");
+
+        var capLine = opts.captainHtml ? ('<div>' + opts.captainHtml + '</div>') : '';
+        return (
+          '<div>I am writing to confirm arrangements for the game against <strong>' + esc(fullHome) + '</strong> and <strong>' + esc(opts.awayTeam) + '</strong> on <strong>' + esc(commaDate) + '</strong>.</div>' +
+          (opts.note ? '<div style="border-left:3px solid #6f1a22;padding:6px 10px;background:#faf8f6;font-style:italic;">“' + esc(opts.note) + '”</div>' : '') +
+          '<div class="' + (isTw ? "gold-box" : "soft-box") + '" style="background:' + (isTw ? "#fffaf0" : "#faf8f6") + ';padding:8px 10px;line-height:1.5;">' +
+            '<div><strong>Fixture date:</strong> ' + esc(slashDate) + '</div>' +
+            '<div><strong>Start time:</strong> ' + esc(opts.time) + '</div>' +
+            (venueRaw ? '<div><strong>Venue:</strong> ' + esc(venueRaw) + '</div>' : '') +
+            (umpRaw ? '<div><strong>Umpires:</strong> ' + esc(umpRaw) + '</div>' : '') +
+          '</div>' +
+          capLine +
+          (kitRaw ? '<div>' + esc(kitRaw) + '</div>' : '') +
+          '<div>' + teasLine + '</div>' +
+          (extraRaw ? '<div class="soft-box" style="background:#faf8f6;padding:8px 10px;"><div class="label t-claret" style="font-size:10px;margin-bottom:2px;">Extra Matchday Information</div>' + formatMultilinePreviewHtml(extraRaw) + '</div>' : '') +
+          '<div style="padding:2px 0;"><span class="pill" style="background:#6f1a22;color:#ffffff;">Confirm Your Teas (10 secs) &rarr;</span></div>' +
+          '<div>Otherwise, we look forward to welcoming you on ' + esc(weekday) + '.</div>' +
+          '<div>Regards<br><strong>' + esc(signOff) + '</strong></div>'
+        );
       }
 
       var state = {
@@ -1258,7 +1397,11 @@
           SITE_URL: "https://teas.dave-hillier.co.uk",
           INVITE_EXTRA_INFO: "",
           INVITE_SKEW_BRIDGE_INFO: DEFAULT_SKEW_BRIDGE_INFO,
-          INVITE_TIDWORTH_INFO: DEFAULT_TIDWORTH_INFO
+          INVITE_TIDWORTH_INFO: DEFAULT_TIDWORTH_INFO,
+          INVITE_UMPIRES_SHC: DEFAULT_UMPIRES_SHC,
+          INVITE_UMPIRES_SC: DEFAULT_UMPIRES_SC,
+          INVITE_KIT_INFO: DEFAULT_KIT_INFO,
+          INVITE_SIGN_OFF: DEFAULT_SIGN_OFF
         },
         selectedDate: "",
         activeTab: "saturday",
@@ -1973,17 +2116,24 @@
       }
 
       /* ---------- Team Captains Tab ---------- */
-      function captainRowHtml(teamName, emailVal) {
-        return '<div class="stack-xs" style="gap:4px;">' +
-          '<label class="fs-xs fw-700 t-ink">' + esc(teamName) + '</label>' +
-          '<input type="email" data-cap-team="' + esc(teamName) + '" class="input fs-sm" placeholder="captain@club.example.uk" value="' + esc(emailVal) + '">' +
+      function captainRowHtml(teamName, cap) {
+        var name = cap ? String(cap.contactName || "") : "";
+        var phone = cap ? String(cap.phone || "") : "";
+        var email = cap ? String(cap.email || "") : "";
+        return '<div class="stack-xs" data-cap-row="' + esc(teamName) + '" style="gap:4px;">' +
+          '<div class="fs-xs fw-700 t-ink">' + esc(teamName) + '</div>' +
+          '<div class="cap-fields">' +
+            '<input type="text" data-cap-field="contactName" class="input fs-xs" placeholder="Captain name" value="' + esc(name) + '">' +
+            '<input type="tel" data-cap-field="phone" class="input fs-xs" placeholder="Phone (07...)" value="' + esc(phone) + '">' +
+            '<input type="email" data-cap-field="email" class="input fs-xs" placeholder="Email (CC &amp; Reply-To)" value="' + esc(email) + '">' +
+          '</div>' +
         '</div>';
       }
 
       function renderCaptains() {
         if (!state.adminUnlocked) return;
         var activeEl = document.activeElement;
-        if (activeEl && activeEl.hasAttribute && activeEl.hasAttribute("data-cap-team")) {
+        if (activeEl && activeEl.hasAttribute && activeEl.hasAttribute("data-cap-field")) {
           return;
         }
         var knownKeys = {};
@@ -2002,18 +2152,18 @@
         var otherTeams = Object.keys(otherMap).sort().map(function (k) { return otherMap[k]; });
 
         document.getElementById("ladiesCaptainsList").innerHTML = SHC_LADIES_TEAMS.map(function (t) {
-          return captainRowHtml(t, getHomeCaptainEmail(t));
+          return captainRowHtml(t, getHomeCaptainContact(t));
         }).join("");
         document.getElementById("mensCaptainsList").innerHTML = SHC_MENS_TEAMS.map(function (t) {
-          return captainRowHtml(t, getHomeCaptainEmail(t));
+          return captainRowHtml(t, getHomeCaptainContact(t));
         }).join("");
         document.getElementById("otherCaptainsWrap").classList.toggle("hidden", otherTeams.length === 0);
         document.getElementById("otherCaptainsList").innerHTML = otherTeams.map(function (t) {
-          return captainRowHtml(t, getHomeCaptainEmail(t));
+          return captainRowHtml(t, getHomeCaptainContact(t));
         }).join("");
 
         var assigned = state.captains.filter(function (c) {
-          return String(c.email || "").trim();
+          return String(c.email || "").trim() || String(c.contactName || "").trim() || String(c.phone || "").trim();
         }).length;
         var pill = document.getElementById("captainsAssignedPill");
         if (assigned > 0) {
@@ -2033,28 +2183,28 @@
         document.getElementById("invPrevSkewBtn").classList.toggle("active", !isTw);
         document.getElementById("invPrevTwBtn").classList.toggle("active", isTw);
 
-        var venueRaw = String(isTw
-          ? (s.INVITE_TIDWORTH_INFO !== undefined ? s.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO)
-          : (s.INVITE_SKEW_BRIDGE_INFO !== undefined ? s.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO)).trim();
-        var extraRaw = String(s.INVITE_EXTRA_INFO || "").trim();
-
-        var html = "";
-        if (venueRaw) {
-          html += '<div class="' + (isTw ? "gold-box" : "soft-box") + ' stack-xs" style="background:' + (isTw ? "#fffaf0" : "#ffffff") + ';padding:10px 12px;gap:2px;">' +
-            '<div class="label ' + (isTw ? "t-gold" : "t-claret") + '" style="font-size:10.5px;">' + (isTw ? "Tidworth Oval &amp; Picnic Teas" : "Skew Bridge Clubhouse") + '</div>' +
-            formatMultilinePreviewHtml(venueRaw) +
-          '</div>';
-        }
-        if (extraRaw) {
-          html += '<div class="soft-box stack-xs" style="background:#ffffff;padding:10px 12px;gap:2px;">' +
-            '<div class="label t-claret" style="font-size:10.5px;">Matchday Information</div>' +
-            formatMultilinePreviewHtml(extraRaw) +
-          '</div>';
-        }
-        if (!html) {
-          html = '<div class="t-mute">No extra venue or matchday information configured — only the match time and RSVP button will be sent.</div>';
-        }
-        box.innerHTML = html;
+        var sampleFx = state.fixtures.find(function (f) { return isTw ? f.venue === "tidworth" : f.venue !== "tidworth"; }) || {
+          homeTeam: "Men\u2019s 4s",
+          awayTeam: "Visiting Team",
+          matchdayDate: state.selectedDate || "2026-10-31",
+          time: "16:00",
+          umpSource: "shc",
+          teasMode: isTw ? "picnic" : "yes"
+        };
+        var sampleCap = getHomeCaptainContact(sampleFx.homeTeam) || { contactName: "Team Captain", phone: "07000 000000", email: "captain@example.uk" };
+        var sampleCc = sampleCap.email || "";
+        box.innerHTML = buildInvitePreviewHtml({
+          src: s,
+          venue: isTw ? "tidworth" : "skew_bridge",
+          homeTeam: sampleFx.homeTeam,
+          awayTeam: sampleFx.awayTeam,
+          matchdayDate: sampleFx.matchdayDate,
+          time: sampleFx.time,
+          umpSource: sampleFx.umpSource || "shc",
+          teasMode: isTw ? "picnic" : (sampleFx.teasMode || "yes"),
+          captainHtml: buildCaptainPreviewHtml(formatFullSalisburyTeam(sampleFx.homeTeam), sampleCap, sampleCc),
+          note: ""
+        });
       }
 
       function renderAdmin() {
@@ -2088,12 +2238,21 @@
         document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
         document.getElementById("optAutoTidworth").checked = !!s.AUTO_TIDWORTH_THU;
 
-        var exIn = document.getElementById("inviteExtraInput");
-        if (document.activeElement !== exIn) exIn.value = s.INVITE_EXTRA_INFO || "";
-        var skIn = document.getElementById("inviteSkewInput");
-        if (document.activeElement !== skIn) skIn.value = s.INVITE_SKEW_BRIDGE_INFO !== undefined ? s.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO;
-        var twIn = document.getElementById("inviteTidworthInput");
-        if (document.activeElement !== twIn) twIn.value = s.INVITE_TIDWORTH_INFO !== undefined ? s.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO;
+        var fieldMap = [
+          ["inviteSignOffInput", "INVITE_SIGN_OFF", DEFAULT_SIGN_OFF],
+          ["inviteKitInput", "INVITE_KIT_INFO", DEFAULT_KIT_INFO],
+          ["inviteSkewInput", "INVITE_SKEW_BRIDGE_INFO", DEFAULT_SKEW_BRIDGE_INFO],
+          ["inviteTidworthInput", "INVITE_TIDWORTH_INFO", DEFAULT_TIDWORTH_INFO],
+          ["inviteUmpShcInput", "INVITE_UMPIRES_SHC", DEFAULT_UMPIRES_SHC],
+          ["inviteUmpScInput", "INVITE_UMPIRES_SC", DEFAULT_UMPIRES_SC],
+          ["inviteExtraInput", "INVITE_EXTRA_INFO", ""]
+        ];
+        fieldMap.forEach(function (pair) {
+          var el = document.getElementById(pair[0]);
+          if (el && document.activeElement !== el) {
+            el.value = s[pair[1]] !== undefined ? s[pair[1]] : pair[2];
+          }
+        });
         renderAdminInvitePreview();
 
         renderCaptains();
@@ -2240,41 +2399,43 @@
 
       function renderOppPreview(fx) {
         var d = state.modalDraft;
+        var src = (state.adminUnlocked && state.adminSettings) ? state.adminSettings : state.settings;
+        var fullHome = formatFullSalisburyTeam(fx.homeTeam);
         var replyLabel;
+        var ccLabel = "";
+        var capHtml = "";
         if (state.adminUnlocked) {
           var coordFallback = (state.adminSettings && state.adminSettings.COORDINATOR_EMAIL) || "";
-          var effectiveReplyTo = String(d.replyTo || "").trim() || getHomeCaptainEmail(fx.homeTeam) || coordFallback;
-          replyLabel = effectiveReplyTo || "Not set";
+          var savedCap = getHomeCaptainContact(fx.homeTeam);
+          var effectiveCc = String(d.replyTo || "").trim() || (savedCap ? savedCap.email : "");
+          replyLabel = effectiveCc || coordFallback || "Not set";
+          ccLabel = effectiveCc;
+          capHtml = buildCaptainPreviewHtml(fullHome, savedCap, effectiveCc);
         } else {
           replyLabel = fx.hasCaptainEmail ? ("Assigned " + fx.homeTeam + " captain") : "Club coordinator";
+          ccLabel = fx.hasCaptainEmail ? ("Assigned " + fx.homeTeam + " captain") : "";
+          if (fx.hasCaptainContact || fx.hasCaptainEmail) {
+            capHtml = '<span class="t-mute" style="font-style:italic;">[Assigned ' + esc(fullHome) + ' captain name, phone, email &amp; CC auto-filled when sent]</span>';
+          }
         }
-        var src = (state.adminUnlocked && state.adminSettings) ? state.adminSettings : state.settings;
-        var isTw = d.venue === "tidworth";
-        var venueRaw = String(isTw
-          ? (src.INVITE_TIDWORTH_INFO !== undefined ? src.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO)
-          : (src.INVITE_SKEW_BRIDGE_INFO !== undefined ? src.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO)).trim();
-        var extraRaw = String(src.INVITE_EXTRA_INFO || "").trim();
-        var venueBlock = venueRaw
-          ? '<div class="' + (isTw ? "gold-box" : "soft-box") + '" style="background:' + (isTw ? "#fffaf0" : "#ffffff") + ';padding:8px 10px;">' +
-              '<div class="label ' + (isTw ? "t-gold" : "t-claret") + '" style="font-size:10px;margin-bottom:2px;">' + (isTw ? "Tidworth Oval &amp; Picnic Teas" : "Skew Bridge Clubhouse") + '</div>' +
-              formatMultilinePreviewHtml(venueRaw) +
-            '</div>'
-          : '';
-        var extraBlock = extraRaw
-          ? '<div class="soft-box" style="background:#ffffff;padding:8px 10px;">' +
-              '<div class="label t-claret" style="font-size:10px;margin-bottom:2px;">Matchday Information</div>' +
-              formatMultilinePreviewHtml(extraRaw) +
-            '</div>'
-          : '';
+        var bodyHtml = buildInvitePreviewHtml({
+          src: src,
+          venue: d.venue,
+          homeTeam: fx.homeTeam,
+          awayTeam: fx.awayTeam,
+          matchdayDate: fx.matchdayDate,
+          time: fx.time,
+          umpSource: d.umpSource,
+          teasMode: d.teasMode,
+          captainHtml: capHtml,
+          note: d.oppNote.trim()
+        });
         document.getElementById("mOppPreview").innerHTML =
-          '<div class="fw-700 t-claret">Subject: Salisbury HC Matchday &amp; Teas RSVP — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
+          '<div class="fw-700 t-claret">Subject: Match confirmation: ' + esc(fullHome) + ' v ' + esc(fx.awayTeam) + ' — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
           '<div><strong>To:</strong> ' + esc(d.awayEmail || "opposition@club.example.uk") + '</div>' +
+          (ccLabel ? '<div><strong>CC:</strong> ' + esc(ccLabel) + '</div>' : '') +
           '<div><strong>Reply-To:</strong> ' + esc(replyLabel) + '</div>' +
-          '<div>Hi there, looking forward to hosting ' + esc(fx.awayTeam) + ' v ' + esc(fx.homeTeam) + '.</div>' +
-          (d.oppNote.trim() ? '<div style="font-style:italic;">“' + esc(d.oppNote.trim()) + '”</div>' : '') +
-          venueBlock +
-          extraBlock +
-          '<div style="padding-top:4px;"><span class="pill" style="background:#6f1a22;color:#ffffff;">Confirm Your Teas (10 secs)</span></div>';
+          '<div class="divider-t stack-xs" style="margin-top:6px;padding-top:8px;gap:8px;line-height:1.5;">' + bodyHtml + '</div>';
       }
 
       function saveFixturePatch(patch, okMsg) {
@@ -2430,7 +2591,11 @@
             LOCK_AFTER_CLUB_EMAIL: true,
             INVITE_EXTRA_INFO: state.settings.INVITE_EXTRA_INFO || "",
             INVITE_SKEW_BRIDGE_INFO: state.settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? state.settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO,
-            INVITE_TIDWORTH_INFO: state.settings.INVITE_TIDWORTH_INFO !== undefined ? state.settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO
+            INVITE_TIDWORTH_INFO: state.settings.INVITE_TIDWORTH_INFO !== undefined ? state.settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO,
+            INVITE_UMPIRES_SHC: state.settings.INVITE_UMPIRES_SHC !== undefined ? state.settings.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC,
+            INVITE_UMPIRES_SC: state.settings.INVITE_UMPIRES_SC !== undefined ? state.settings.INVITE_UMPIRES_SC : DEFAULT_UMPIRES_SC,
+            INVITE_KIT_INFO: state.settings.INVITE_KIT_INFO !== undefined ? state.settings.INVITE_KIT_INFO : DEFAULT_KIT_INFO,
+            INVITE_SIGN_OFF: state.settings.INVITE_SIGN_OFF !== undefined ? state.settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF
           };
           renderAll();
           toast("Admin unlocked (preview)");
@@ -2578,22 +2743,23 @@
           .catch(function () { toast("Network error"); });
       });
 
-      document.getElementById("inviteExtraInput").addEventListener("input", function (e) {
-        if (state.adminSettings) {
-          state.adminSettings.INVITE_EXTRA_INFO = e.target.value;
-          renderAdminInvitePreview();
-        }
-      });
-      document.getElementById("inviteSkewInput").addEventListener("input", function (e) {
-        if (state.adminSettings) {
-          state.adminSettings.INVITE_SKEW_BRIDGE_INFO = e.target.value;
-          renderAdminInvitePreview();
-        }
-      });
-      document.getElementById("inviteTidworthInput").addEventListener("input", function (e) {
-        if (state.adminSettings) {
-          state.adminSettings.INVITE_TIDWORTH_INFO = e.target.value;
-          renderAdminInvitePreview();
+      [
+        ["inviteSignOffInput", "INVITE_SIGN_OFF"],
+        ["inviteKitInput", "INVITE_KIT_INFO"],
+        ["inviteSkewInput", "INVITE_SKEW_BRIDGE_INFO"],
+        ["inviteTidworthInput", "INVITE_TIDWORTH_INFO"],
+        ["inviteUmpShcInput", "INVITE_UMPIRES_SHC"],
+        ["inviteUmpScInput", "INVITE_UMPIRES_SC"],
+        ["inviteExtraInput", "INVITE_EXTRA_INFO"]
+      ].forEach(function (pair) {
+        var el = document.getElementById(pair[0]);
+        if (el) {
+          el.addEventListener("input", function (e) {
+            if (state.adminSettings) {
+              state.adminSettings[pair[1]] = e.target.value;
+              renderAdminInvitePreview();
+            }
+          });
         }
       });
       document.getElementById("invPrevSkewBtn").addEventListener("click", function () {
@@ -2608,39 +2774,50 @@
         if (!state.adminUnlocked || !state.adminSettings) return;
         state.adminSettings.INVITE_SKEW_BRIDGE_INFO = DEFAULT_SKEW_BRIDGE_INFO;
         state.adminSettings.INVITE_TIDWORTH_INFO = DEFAULT_TIDWORTH_INFO;
+        state.adminSettings.INVITE_UMPIRES_SHC = DEFAULT_UMPIRES_SHC;
+        state.adminSettings.INVITE_UMPIRES_SC = DEFAULT_UMPIRES_SC;
+        state.adminSettings.INVITE_KIT_INFO = DEFAULT_KIT_INFO;
+        state.adminSettings.INVITE_SIGN_OFF = DEFAULT_SIGN_OFF;
         document.getElementById("inviteSkewInput").value = DEFAULT_SKEW_BRIDGE_INFO;
         document.getElementById("inviteTidworthInput").value = DEFAULT_TIDWORTH_INFO;
+        document.getElementById("inviteUmpShcInput").value = DEFAULT_UMPIRES_SHC;
+        document.getElementById("inviteUmpScInput").value = DEFAULT_UMPIRES_SC;
+        document.getElementById("inviteKitInput").value = DEFAULT_KIT_INFO;
+        document.getElementById("inviteSignOffInput").value = DEFAULT_SIGN_OFF;
         renderAdminInvitePreview();
-        toast("Venue defaults restored — tap Save Invite Info to apply");
+        toast("Template defaults restored — tap Save Invite Template to apply");
       });
       document.getElementById("saveInviteInfoBtn").addEventListener("click", function () {
         if (!state.adminUnlocked || !state.adminSettings) { toast("Unlock Admin Settings first"); return; }
+        var invPayload = {
+          INVITE_EXTRA_INFO: state.adminSettings.INVITE_EXTRA_INFO,
+          INVITE_SKEW_BRIDGE_INFO: state.adminSettings.INVITE_SKEW_BRIDGE_INFO,
+          INVITE_TIDWORTH_INFO: state.adminSettings.INVITE_TIDWORTH_INFO,
+          INVITE_UMPIRES_SHC: state.adminSettings.INVITE_UMPIRES_SHC,
+          INVITE_UMPIRES_SC: state.adminSettings.INVITE_UMPIRES_SC,
+          INVITE_KIT_INFO: state.adminSettings.INVITE_KIT_INFO,
+          INVITE_SIGN_OFF: state.adminSettings.INVITE_SIGN_OFF
+        };
         if (state.demoMode) {
-          state.settings.INVITE_EXTRA_INFO = state.adminSettings.INVITE_EXTRA_INFO;
-          state.settings.INVITE_SKEW_BRIDGE_INFO = state.adminSettings.INVITE_SKEW_BRIDGE_INFO;
-          state.settings.INVITE_TIDWORTH_INFO = state.adminSettings.INVITE_TIDWORTH_INFO;
+          Object.assign(state.settings, invPayload);
           renderAdminInvitePreview();
-          toast("Opposition invite info saved locally (preview)");
+          toast("Invite template saved locally (preview)");
           return;
         }
         var btn = this; btn.disabled = true; btn.textContent = "Saving…";
         apiPost({
           action: "saveSettings",
           adminPin: state.adminPin,
-          settings: {
-            INVITE_EXTRA_INFO: state.adminSettings.INVITE_EXTRA_INFO,
-            INVITE_SKEW_BRIDGE_INFO: state.adminSettings.INVITE_SKEW_BRIDGE_INFO,
-            INVITE_TIDWORTH_INFO: state.adminSettings.INVITE_TIDWORTH_INFO
-          }
+          settings: invPayload
         })
           .then(function (res) {
-            btn.disabled = false; btn.textContent = "Save Invite Info";
-            if (!res.ok) { toast(res.error || "Could not save invite info"); return; }
+            btn.disabled = false; btn.textContent = "Save Invite Template";
+            if (!res.ok) { toast(res.error || "Could not save invite template"); return; }
             applyDashboard(res);
-            toast("Opposition invite info saved");
+            toast("Invite template saved");
           })
           .catch(function () {
-            btn.disabled = false; btn.textContent = "Save Invite Info";
+            btn.disabled = false; btn.textContent = "Save Invite Template";
             toast("Network error");
           });
       });
@@ -2721,39 +2898,54 @@
 
       document.getElementById("saveCaptainsBtn").addEventListener("click", function () {
         if (!state.adminUnlocked) { toast("Unlock Admin Settings first"); return; }
-        var inputs = document.querySelectorAll("[data-cap-team]");
+        var rows = document.querySelectorAll("[data-cap-row]");
         var list = [];
-        for (var i = 0; i < inputs.length; i++) {
-          var teamName = inputs[i].getAttribute("data-cap-team");
-          var email = inputs[i].value.trim().toLowerCase();
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          var teamName = row.getAttribute("data-cap-row");
+          var nameEl = row.querySelector('[data-cap-field="contactName"]');
+          var phoneEl = row.querySelector('[data-cap-field="phone"]');
+          var emailEl = row.querySelector('[data-cap-field="email"]');
+          var contactName = nameEl ? nameEl.value.trim() : "";
+          var phone = phoneEl ? phoneEl.value.trim() : "";
+          var email = emailEl ? emailEl.value.trim().toLowerCase() : "";
           if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
             toast("Invalid email address for " + teamName);
-            inputs[i].focus();
+            emailEl.focus();
             return;
           }
-          list.push({ teamName: teamName, email: email });
+          list.push({ teamName: teamName, contactName: contactName, phone: phone, email: email });
         }
         if (state.demoMode) {
-          state.captains = list.filter(function (entry) { return !!entry.email; }).map(function (entry) {
-            return { type: "home_captain", teamName: entry.teamName, email: entry.email, updatedAt: new Date().toISOString() };
+          state.captains = list.filter(function (entry) { return !!(entry.email || entry.contactName || entry.phone); }).map(function (entry) {
+            return { type: "home_captain", teamName: entry.teamName, contactName: entry.contactName, phone: entry.phone, email: entry.email, updatedAt: new Date().toISOString() };
           });
-          var capKeys = {};
-          state.captains.forEach(function (c) { capKeys[normalizeTeamKey(c.teamName)] = true; });
-          state.fixtures.forEach(function (fx) { fx.hasCaptainEmail = !!capKeys[normalizeTeamKey(fx.homeTeam)]; });
+          var capEmailKeys = {};
+          var capContactKeys = {};
+          state.captains.forEach(function (c) {
+            var ck = normalizeTeamKey(c.teamName);
+            if (c.email) capEmailKeys[ck] = true;
+            if (c.email || c.contactName || c.phone) capContactKeys[ck] = true;
+          });
+          state.fixtures.forEach(function (fx) {
+            var fk = normalizeTeamKey(fx.homeTeam);
+            fx.hasCaptainEmail = !!capEmailKeys[fk];
+            fx.hasCaptainContact = !!capContactKeys[fk];
+          });
           renderAll();
-          toast("Captain emails saved locally (preview)");
+          toast("Captain details saved locally (preview)");
           return;
         }
         var btn = this; btn.disabled = true; btn.textContent = "Saving…";
         apiPost({ action: "saveCaptains", adminPin: state.adminPin, captains: list })
           .then(function (res) {
-            btn.disabled = false; btn.textContent = "Save Captain Emails";
-            if (!res.ok) { toast(res.error || "Could not save captain emails"); return; }
+            btn.disabled = false; btn.textContent = "Save Captain Details";
+            if (!res.ok) { toast(res.error || "Could not save captain details"); return; }
             applyDashboard(res);
-            toast("Captain emails saved");
+            toast("Captain details saved");
           })
           .catch(function () {
-            btn.disabled = false; btn.textContent = "Save Captain Emails";
+            btn.disabled = false; btn.textContent = "Save Captain Details";
             toast("Network error while saving");
           });
       });
@@ -2795,9 +2987,18 @@
             fx.inviteSentAt = "Just now";
             if (state.adminUnlocked && state.modalDraft.saveCaptainEmail && replyToVal) {
               var k = normalizeTeamKey(fx.homeTeam);
+              var prev = state.captains.find(function (c) { return normalizeTeamKey(c.teamName) === k; });
               state.captains = state.captains.filter(function (c) { return normalizeTeamKey(c.teamName) !== k; });
-              state.captains.push({ type: "home_captain", teamName: fx.homeTeam, email: replyToVal, updatedAt: new Date().toISOString() });
+              state.captains.push({
+                type: "home_captain",
+                teamName: fx.homeTeam,
+                contactName: prev ? (prev.contactName || "") : "",
+                phone: prev ? (prev.phone || "") : "",
+                email: replyToVal,
+                updatedAt: new Date().toISOString()
+              });
               fx.hasCaptainEmail = true;
+              fx.hasCaptainContact = true;
             }
           }
           closeFixtureModal(); renderAll(); toast("Invite previewed for " + em); return;

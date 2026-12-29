@@ -1026,25 +1026,6 @@ function getRemainingEmailQuota_() {
   return -1;
 }
 
-function ensureUmpireToken_() {
-  var settings = getSettings_();
-  var existing = String(settings.UMPIRE_TOKEN || "").trim();
-  if (/^[a-f0-9]{16,64}$/i.test(existing)) {
-    return existing;
-  }
-  var tok = generateToken_();
-  saveSettingsMap_({ UMPIRE_TOKEN: tok });
-  return tok;
-}
-
-function isValidUmpireToken_(token) {
-  var clean = String(token || "").trim().toLowerCase();
-  if (!/^[a-f0-9]{16,64}$/.test(clean)) return false;
-  var stored = String(getSettings_().UMPIRE_TOKEN || "").trim().toLowerCase();
-  if (!stored || !/^[a-f0-9]{16,64}$/.test(stored)) return false;
-  return safeEqual_(stored, clean);
-}
-
 function buildAdminPayload_() {
   var base = buildDashboardPayload_();
   var settings = getSettings_();
@@ -1067,7 +1048,6 @@ function buildAdminPayload_() {
   base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
   base.triggers = getInstalledTriggersSummary_();
   base.remainingEmailQuota = getRemainingEmailQuota_();
-  base.umpirePortalToken = ensureUmpireToken_();
   return base;
 }
 
@@ -1188,93 +1168,6 @@ function handleGetTeamPortal_(token) {
   };
 }
 
-/**
- * Safe Umpire Coordinator portal payload (#umpires=<umpireToken>).
- * NEVER exposes tokens, captain contact details, club/coordinator emails, or player counts.
- */
-function handleGetUmpirePortal_(token) {
-  if (!isValidUmpireToken_(token)) {
-    return { ok: false, error: "Umpire link not recognised. Ask your club coordinator for the link." };
-  }
-  var today = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
-  var list = readAllFixtures_()
-    .map(function (e) { return e.fixture; })
-    .filter(function (fx) { return fx.matchdayDate && fx.matchdayDate >= today; });
-  list.sort(function (a, b) {
-    var cmp = a.matchdayDate.localeCompare(b.matchdayDate);
-    if (cmp !== 0) return cmp;
-    return a.time.localeCompare(b.time);
-  });
-  var safe = list.map(function (fx) {
-    var uTeas = umpireTeasCount_(fx);
-    return {
-      fixtureId: fx.fixtureId,
-      matchdayDate: fx.matchdayDate,
-      matchdayLabel: fx.matchdayLabel,
-      time: fx.time,
-      section: fx.section,
-      homeTeam: fx.homeTeam,
-      awayTeam: fx.awayTeam,
-      venue: fx.venue,
-      venueLabel: fx.venueLabel,
-      teasMode: fx.teasMode,
-      umpSource: fx.umpSource === "sc" ? "sc" : "shc",
-      umpires: fx.umpires || "TBC",
-      umpireTeas: uTeas,
-      includeUmpires: uTeas > 0,
-      umpireNotes: fx.umpireNotes || "",
-      locked: fx.locked
-    };
-  });
-  return { ok: true, fixtures: safe };
-}
-
-function handleSaveUmpireUpdates_(body) {
-  if (!isValidUmpireToken_(body.token)) {
-    return { ok: false, error: "Unauthorized umpire link." };
-  }
-  var updates = Array.isArray(body.updates) ? body.updates.slice(0, 30) : [];
-  if (!updates.length) {
-    return { ok: false, error: "No umpire updates provided." };
-  }
-  var byId = {};
-  readAllFixtures_().forEach(function (e) {
-    byId[e.fixture.fixtureId] = e;
-  });
-  var updated = 0;
-  var skippedLocked = 0;
-  updates.forEach(function (item) {
-    if (!item) return;
-    var fid = cleanStr_(item.fixtureId, 120);
-    var entry = byId[fid];
-    if (!entry) return;
-    var fx = entry.fixture;
-    if (fx.locked) {
-      skippedLocked++;
-      return;
-    }
-    fx.umpSource = item.umpSource === "sc" ? "sc" : "shc";
-    var cleanedNames = cleanStr_(item.umpires, 120);
-    fx.umpires = cleanedNames || (fx.umpSource === "sc" ? "SC appointed" : "TBC");
-    var uTeas = clampInt_(item.umpireTeas, 0, 2, 2);
-    fx.umpireTeas = fx.teasMode === "no" ? 0 : uTeas;
-    fx.includeUmpires = fx.umpireTeas > 0;
-    if (item.umpireNotes !== undefined) {
-      fx.umpireNotes = cleanStr_(item.umpireNotes, 200);
-    }
-    updateFixtureRow_(entry.rowIndex, fx);
-    updated++;
-  });
-
-  if (updated === 0 && skippedLocked > 0) {
-    return { ok: false, error: "This matchday is locked." };
-  }
-  logAudit_("umpire_coordinator", "saveUmpireUpdates", updated + " fixture(s) updated");
-  var out = handleGetUmpirePortal_(body.token);
-  out.message = "Saved " + updated + " game" + (updated === 1 ? "" : "s");
-  return out;
-}
-
 /* -------------------------------------------------------------------------- */
 /* HTTP Web App Endpoints (doGet / doPost)                                    */
 /* -------------------------------------------------------------------------- */
@@ -1298,10 +1191,6 @@ function doGet(e) {
 
   if (action === "team") {
     return jsonResponse_(handleGetTeamPortal_(params.token));
-  }
-
-  if (action === "umpires") {
-    return jsonResponse_(handleGetUmpirePortal_(params.token));
   }
 
   return jsonResponse_({ ok: false, error: "Unknown action." });
@@ -1361,10 +1250,6 @@ function doPost(e) {
 
     if (action === "sendOppositionEmail") {
       return jsonResponse_(handleSendOppositionEmail_(body));
-    }
-
-    if (action === "saveUmpireUpdates") {
-      return jsonResponse_(handleSaveUmpireUpdates_(body));
     }
 
     // Admin-only mutations strictly require ADMIN_PIN (Club PIN alone is rejected)

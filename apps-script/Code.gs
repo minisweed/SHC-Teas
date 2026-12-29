@@ -973,6 +973,39 @@ function buildDashboardPayload_() {
   };
 }
 
+function getInstalledTriggersSummary_() {
+  var expected = [
+    { fn: "syncFixturesFromStats", label: "Mon 08:00 \u00b7 Sync & Home Captains" },
+    { fn: "sendTuesdayCaptainNudge", label: "Tue 12:00 \u00b7 Pre-deadline Nudge" },
+    { fn: "sendWednesdayNudges", label: "Wed 17:00 \u00b7 Captain & Opp Reminders" },
+    { fn: "sendThursdayTidworthGuides", label: "Thu 09:00 \u00b7 Tidworth Info" },
+    { fn: "sendThursdayClubTeasEmail", label: "Thu 18:00 \u00b7 Club Teas Email" }
+  ];
+  try {
+    var active = {};
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      active[t.getHandlerFunction()] = true;
+    });
+    return expected.map(function (item) {
+      return { fn: item.fn, label: item.label, installed: Boolean(active[item.fn]) };
+    });
+  } catch (err) {
+    Logger.log("Trigger summary unavailable: " + err);
+    return null;
+  }
+}
+
+function getRemainingEmailQuota_() {
+  try {
+    if (typeof MailApp !== "undefined" && MailApp.getRemainingDailyQuota) {
+      return Number(MailApp.getRemainingDailyQuota());
+    }
+  } catch (err) {
+    Logger.log("Email quota unavailable: " + err);
+  }
+  return -1;
+}
+
 function buildAdminPayload_() {
   var base = buildDashboardPayload_();
   var settings = getSettings_();
@@ -993,6 +1026,8 @@ function buildAdminPayload_() {
   base.adminUnlocked = true;
   base.adminSettings = admSettings;
   base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
+  base.triggers = getInstalledTriggersSummary_();
+  base.remainingEmailQuota = getRemainingEmailQuota_();
   return base;
 }
 
@@ -1170,6 +1205,15 @@ function doPost(e) {
     return jsonResponse_(buildAdminPayload_());
   }
 
+  // Read-only test email preview (strictly requires ADMIN_PIN, sends 0 emails, writes 0 cells)
+  if (action === "previewTestEmail") {
+    var prevErr = adminAuthError_(body.adminPin);
+    if (prevErr) {
+      return jsonResponse_({ ok: false, error: prevErr });
+    }
+    return jsonResponse_(handleTestEmail_(body, false));
+  }
+
   var lock = LockService.getScriptLock();
   try {
     lock.waitLock(10000);
@@ -1187,7 +1231,7 @@ function doPost(e) {
     }
 
     // Admin-only mutations strictly require ADMIN_PIN (Club PIN alone is rejected)
-    if (action === "toggleLock" || action === "saveSettings" || action === "saveCaptains" || action === "sendClubEmail" || action === "sendHomeCaptainRequests") {
+    if (action === "toggleLock" || action === "saveSettings" || action === "saveCaptains" || action === "sendClubEmail" || action === "sendHomeCaptainRequests" || action === "sendTestEmail") {
       var adminErr = adminAuthError_(body.adminPin);
       if (adminErr) {
         return jsonResponse_({ ok: false, error: adminErr });
@@ -1206,6 +1250,9 @@ function doPost(e) {
       }
       if (action === "sendHomeCaptainRequests") {
         return jsonResponse_(handleSendHomeCaptainRequests_(body.matchdayDate, "admin"));
+      }
+      if (action === "sendTestEmail") {
+        return jsonResponse_(handleTestEmail_(body, true));
       }
     }
 
@@ -2127,7 +2174,7 @@ function sendWednesdayNudges() {
           sendHomeCaptainRequestEmail_(fx, awayCapEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "wednesday", "away", awayTeamUrl);
         }
       } else {
-        pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.awayEmail ? " (away invited)" : " (away not invited)"));
+        pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.inviteSentAt ? " (away invited)" : (fx.awayEmail ? " (away email saved, not invited yet)" : " (away not invited)")));
         if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
           sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
           fx.reminderSentAt = formatShortUkTimestamp_();
@@ -2194,7 +2241,7 @@ function sendThursdayClubTeasEmail() {
       MailApp.sendEmail(
         settings.COORDINATOR_EMAIL,
         "SHC Teas \u2014 Club email not set yet (" + formatShortDate_(nextDate) + ")",
-        "Thursday's automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.\n\nAdd the club email in the Club Teas Email tab to enable automatic sends.",
+        "Thursday's automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.\n\nAdd the club email in the Admin tab to enable automatic sends.",
         { name: "Salisbury Hockey Club \u2014 Matchday Teas" }
       );
     }
@@ -2227,7 +2274,7 @@ function emailWrapper_(badge, title, innerHtml) {
     '</div>';
 }
 
-function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail) {
+function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail) {
   var settings = getSettings_();
   var shortD = formatShortDate_(fx.matchdayDate);
   var commaDate = formatCommaDate_(fx.matchdayDate);
@@ -2338,10 +2385,15 @@ function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, 
   if (replyTo) opts.replyTo = replyTo;
   if (effectiveCc) opts.cc = effectiveCc;
 
-  MailApp.sendEmail(email, subject, plain, opts);
+  return { to: email, subject: subject, plain: plain, opts: opts, effectiveCc: effectiveCc };
 }
 
-function sendAwayRsvpCaptainNotice_(fx, capEmail) {
+function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail) {
+  var built = buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail);
+  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
+}
+
+function buildAwayRsvpCaptainNotice_(fx, capEmail) {
   var settings = getSettings_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var homeUrl = siteUrl + "/#rsvp=" + fx.homeToken;
@@ -2390,10 +2442,15 @@ function sendAwayRsvpCaptainNotice_(fx, capEmail) {
   if (replyEmail) {
     opts.replyTo = replyEmail;
   }
-  MailApp.sendEmail(capEmail, subject, plain, opts);
+  return { to: capEmail, subject: subject, plain: plain, opts: opts };
 }
 
-function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
+function sendAwayRsvpCaptainNotice_(fx, capEmail) {
+  var built = buildAwayRsvpCaptainNotice_(fx, capEmail);
+  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
+}
+
+function buildHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
   var isDerbyAway = side === "away";
   var targetTeam = isDerbyAway ? fx.awayTeam : fx.homeTeam;
   var cleanName = String(capName || "").trim();
@@ -2502,7 +2559,12 @@ function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, r
     name: "Salisbury Hockey Club \u2014 Matchday Teas"
   };
   if (replyTo) opts.replyTo = replyTo;
-  MailApp.sendEmail(capEmail, subject, plain, opts);
+  return { to: capEmail, subject: subject, plain: plain, opts: opts };
+}
+
+function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
+  var built = buildHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl);
+  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
 }
 
 function buildClubTeasEmailHtml_(label, fixtures) {
@@ -2659,3 +2721,354 @@ function buildTidworthEmailHtml_(fx) {
 
   return emailWrapper_("Tidworth Oval Home Game", "Keys, Parking & Picnic Teas", inner);
 }
+
+/* -------------------------------------------------------------------------- */
+/* Admin Test Lab (safe preview & test-send for all 10 email types)           */
+/* -------------------------------------------------------------------------- */
+
+function cloneObj_(obj, overrides) {
+  var out = {};
+  if (obj) {
+    Object.keys(obj).forEach(function (k) { out[k] = obj[k]; });
+  }
+  if (overrides) {
+    Object.keys(overrides).forEach(function (k) { out[k] = overrides[k]; });
+  }
+  return out;
+}
+
+function nextSaturdayIso_() {
+  var today = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
+  var parts = today.split("-");
+  var d = new Date(Date.UTC(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 12, 0, 0));
+  var dow = d.getUTCDay();
+  var add = (6 - dow + 7) % 7 || 7;
+  d.setUTCDate(d.getUTCDate() + add);
+  return Utilities.formatDate(d, "UTC", "yyyy-MM-dd");
+}
+
+function buildTestEmailSpec_(testType, fixtureId, matchdayDate, testEmail) {
+  var settings = getSettings_();
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  var coordEmail = String(settings.COORDINATOR_EMAIL || "").trim();
+  var coordReply = isValidEmail_(coordEmail) ? coordEmail : undefined;
+  var allFixtures = readAllFixtures_().map(function (e) { return e.fixture; });
+  var contacts = readContacts_();
+
+  var cleanFid = cleanStr_(fixtureId, 120);
+  var cleanDate = cleanStr_(matchdayDate, 10);
+  var fx = null;
+  if (cleanFid) {
+    for (var i = 0; i < allFixtures.length; i++) {
+      if (allFixtures[i].fixtureId === cleanFid) { fx = allFixtures[i]; break; }
+    }
+  }
+  if (!fx && cleanDate) {
+    for (var j = 0; j < allFixtures.length; j++) {
+      if (allFixtures[j].matchdayDate === cleanDate) { fx = allFixtures[j]; break; }
+    }
+  }
+  if (!fx && allFixtures.length) {
+    fx = allFixtures[0];
+  }
+  if (!fx) {
+    var fallbackDate = cleanDate || nextSaturdayIso_();
+    fx = {
+      fixtureId: "sample-fixture",
+      matchdayDate: fallbackDate,
+      matchdayLabel: formatMatchdayLabel_(fallbackDate),
+      time: "14:00",
+      section: "men",
+      homeTeam: "Men\u2019s 4s",
+      awayTeam: "Visiting Club 2",
+      isDerby: false,
+      division: "Sample Division",
+      venue: "skew_bridge",
+      venueLabel: "Skew Bridge",
+      teasMode: "yes",
+      homePlayers: 12,
+      includeUmpires: true,
+      homeVeg: 0, homeVegan: 0, homeGf: 0, homeDf: 0, homeNotes: "",
+      homeConfirmed: false,
+      awayPlayers: 0,
+      awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
+      awayConfirmed: false,
+      awayEmail: "",
+      inviteSentAt: "",
+      inviteCount: 0,
+      autoRemind: true,
+      reminderSentAt: "",
+      umpSource: "shc",
+      umpires: "TBC",
+      keyHolder: "",
+      homeToken: "0000000000000001",
+      awayToken: "0000000000000002",
+      locked: false,
+      clubEmailSentAt: "",
+      updatedAt: formatIsoNow_(),
+      homeRequestSentAt: ""
+    };
+  }
+
+  var dayDate = cleanDate || fx.matchdayDate;
+  var dayFixtures = allFixtures.filter(function (f) { return f.matchdayDate === dayDate; });
+  dayFixtures.sort(function (a, b) { return a.time.localeCompare(b.time); });
+  if (!dayFixtures.length) {
+    dayFixtures = [fx];
+  }
+
+  var homeCap = getHomeCaptainContact_(fx.homeTeam);
+  var homeCapEmail = (homeCap && homeCap.email) || "";
+  var homeCapName = (homeCap && homeCap.contactName) || "Team Captain";
+  var homeTeamUrl = (homeCap && homeCap.teamToken) ? (siteUrl + "/#team=" + homeCap.teamToken) : "";
+  var fixtureLabel = fx.homeTeam + " v " + fx.awayTeam + " (" + fx.matchdayDate + ")";
+  var built;
+
+  if (testType === "home_mon") {
+    built = buildHomeCaptainRequestEmail_(
+      fx,
+      testEmail || "captain@example.uk",
+      homeCapName,
+      siteUrl + "/#rsvp=" + fx.homeToken,
+      coordReply,
+      "monday",
+      "home",
+      homeTeamUrl
+    );
+    return {
+      ok: true,
+      fixtureLabel: fixtureLabel,
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: homeCapEmail || ("(No captain email saved for " + fx.homeTeam + " yet)"),
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "derby_mon") {
+    var derbyAwayName = fx.section === "women"
+      ? (fx.homeTeam === "Ladies 2s" ? "Ladies 3s" : "Ladies 2s")
+      : (fx.homeTeam === "Men\u2019s 4s" ? "Men\u2019s 3s" : "Men\u2019s 4s");
+    var derbyFx = fx.isDerby ? fx : cloneObj_(fx, { isDerby: true, awayTeam: derbyAwayName });
+    var awayCap = getHomeCaptainContact_(derbyFx.awayTeam);
+    var awayCapEmail = (awayCap && awayCap.email) || "";
+    var awayTeamUrl = (awayCap && awayCap.teamToken) ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+    built = buildHomeCaptainRequestEmail_(
+      derbyFx,
+      testEmail || "captain@example.uk",
+      (awayCap && awayCap.contactName) || "Away Captain",
+      siteUrl + "/#rsvp=" + derbyFx.awayToken,
+      coordReply,
+      "monday",
+      "away",
+      awayTeamUrl
+    );
+    return {
+      ok: true,
+      fixtureLabel: derbyFx.homeTeam + " v " + derbyFx.awayTeam + " (" + derbyFx.matchdayDate + ")",
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: awayCapEmail || ("(No captain email saved for " + derbyFx.awayTeam + " yet)"),
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "tue_nudge") {
+    built = buildHomeCaptainRequestEmail_(
+      fx,
+      testEmail || "captain@example.uk",
+      homeCapName,
+      siteUrl + "/#rsvp=" + fx.homeToken,
+      coordReply,
+      "tuesday",
+      "home",
+      homeTeamUrl
+    );
+    return {
+      ok: true,
+      fixtureLabel: fixtureLabel,
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: homeCapEmail || ("(No captain email saved for " + fx.homeTeam + " yet)"),
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "wed_home_nudge") {
+    built = buildHomeCaptainRequestEmail_(
+      fx,
+      testEmail || "captain@example.uk",
+      homeCapName,
+      siteUrl + "/#rsvp=" + fx.homeToken,
+      coordReply,
+      "wednesday",
+      "home",
+      homeTeamUrl
+    );
+    return {
+      ok: true,
+      fixtureLabel: fixtureLabel,
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: homeCapEmail || ("(No captain email saved for " + fx.homeTeam + " yet)"),
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "opp_invite" || testType === "opp_reminder") {
+    var oppFx = fx.isDerby ? cloneObj_(fx, { isDerby: false, awayTeam: "Visiting Club 2" }) : fx;
+    var exactOpp = oppFx.awayEmail || getExactOppositionEmail_(oppFx.awayTeam, contacts);
+    var oppReply = homeCapEmail || coordReply;
+    built = buildBrandedOppositionEmail_(
+      oppFx,
+      testEmail || "opposition@club.example.uk",
+      siteUrl + "/#rsvp=" + oppFx.awayToken,
+      "",
+      oppReply,
+      testType === "opp_reminder",
+      homeCapEmail
+    );
+    return {
+      ok: true,
+      fixtureLabel: oppFx.homeTeam + " v " + oppFx.awayTeam + " (" + oppFx.matchdayDate + ")",
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: exactOpp || "(Opposition email entered when sending)",
+      wouldCc: homeCapEmail || "(None \u2014 no captain email assigned)"
+    };
+  }
+
+  if (testType === "away_rsvp_notice") {
+    var noticeFx = fx.awayConfirmed ? fx : cloneObj_(fx, {
+      awayPlayers: 13,
+      awayVeg: 1,
+      awayVegan: 0,
+      awayGf: 0,
+      awayDf: 0,
+      awayNotes: "1 nut allergy (sample)",
+      awayConfirmed: true
+    });
+    built = buildAwayRsvpCaptainNotice_(noticeFx, testEmail || "captain@example.uk");
+    return {
+      ok: true,
+      fixtureLabel: fixtureLabel,
+      subject: built.subject,
+      plain: built.plain,
+      opts: built.opts,
+      wouldSendTo: (homeCapEmail || ("(No captain email saved for " + fx.homeTeam + " yet)")) + (fx.awayConfirmed ? "" : " \u00b7 using sample away numbers"),
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "wed_coord_summary") {
+    var pending = [];
+    dayFixtures.forEach(function (dfx) {
+      if (dfx.locked) return;
+      if (!dfx.homeConfirmed) pending.push(dfx.time + " " + dfx.homeTeam + " (home unconfirmed)");
+      if (!dfx.awayConfirmed) {
+        if (dfx.isDerby) {
+          pending.push(dfx.time + " " + dfx.awayTeam + " (SHC derby away unconfirmed)");
+        } else {
+          pending.push(dfx.time + " " + dfx.awayTeam + (dfx.inviteSentAt ? " (away invited)" : (dfx.awayEmail ? " (away email saved, not invited yet)" : " (away not invited)")));
+        }
+      }
+    });
+    if (!pending.length) {
+      pending.push(fx.time + " " + fx.homeTeam + " (sample — all fixtures currently confirmed)");
+    }
+    var sumSubject = "SHC Teas \u2014 Pending confirmations for " + formatShortDate_(dayDate);
+    var sumPlain = "The following fixtures still need confirmation ahead of " + formatMatchdayLabel_(dayDate) + ":\n\n- " + pending.join("\n- ") + "\n\nOpen dashboard: " + siteUrl;
+    return {
+      ok: true,
+      fixtureLabel: dayDate,
+      subject: sumSubject,
+      plain: sumPlain,
+      opts: { name: "Salisbury Hockey Club \u2014 Matchday Teas" },
+      wouldSendTo: coordEmail || "(COORDINATOR_EMAIL blank)",
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "thu_tidworth") {
+    var twFx = fx.venue === "tidworth" ? fx : cloneObj_(fx, {
+      venue: "tidworth",
+      venueLabel: "Tidworth Oval",
+      teasMode: "picnic"
+    });
+    return {
+      ok: true,
+      fixtureLabel: twFx.homeTeam + " v " + twFx.awayTeam + " (" + twFx.matchdayDate + ")",
+      subject: "Tidworth Oval Home Game Info \u2014 " + twFx.homeTeam + " (" + formatShortDate_(twFx.matchdayDate) + ")",
+      plain: buildTidworthPlainText_(twFx),
+      opts: {
+        htmlBody: buildTidworthEmailHtml_(twFx),
+        name: "Salisbury Hockey Club \u2014 Matchday Teas"
+      },
+      wouldSendTo: homeCapEmail || coordEmail || "(No captain or coordinator email set)",
+      wouldCc: ""
+    };
+  }
+
+  if (testType === "thu_club_teas") {
+    var clubLabel = dayFixtures[0].matchdayLabel || formatMatchdayLabel_(dayDate);
+    var clubOpts = {
+      htmlBody: buildClubTeasEmailHtml_(clubLabel, dayFixtures),
+      name: "Salisbury Hockey Club \u2014 Matchday Teas"
+    };
+    if (coordReply) clubOpts.replyTo = coordReply;
+    return {
+      ok: true,
+      fixtureLabel: dayDate + " (" + dayFixtures.length + " fixtures)",
+      subject: "SHC Matchday Teas \u2014 " + formatShortDate_(dayDate) + " (" + dayFixtures.length + " home fixtures)",
+      plain: buildClubTeasEmailText_(clubLabel, dayFixtures),
+      opts: clubOpts,
+      wouldSendTo: settings.CLUB_TEAS_EMAIL || "(CLUB_TEAS_EMAIL not set yet)",
+      wouldCc: ""
+    };
+  }
+
+  return { ok: false, error: "Unknown test email type." };
+}
+
+function handleTestEmail_(body, shouldSend) {
+  var testType = cleanStr_(body.testType, 40);
+  var testEmail = cleanStr_(body.testEmail, 120).toLowerCase();
+  if (shouldSend && !isValidEmail_(testEmail)) {
+    return { ok: false, error: "Enter a valid test email address first." };
+  }
+
+  var spec = buildTestEmailSpec_(testType, body.fixtureId, body.matchdayDate, shouldSend ? testEmail : "");
+  if (!spec.ok) {
+    return spec;
+  }
+
+  if (shouldSend) {
+    var sendOpts = cloneObj_(spec.opts);
+    delete sendOpts.cc;
+    MailApp.sendEmail(testEmail, "[TEST] " + spec.subject, spec.plain, sendOpts);
+    logAudit_("admin", "sendTestEmail", testType + " -> " + testEmail + " (" + spec.fixtureLabel + ")");
+  }
+
+  return {
+    ok: true,
+    testType: testType,
+    sent: Boolean(shouldSend),
+    sentTo: shouldSend ? testEmail : "",
+    subject: (shouldSend ? "[TEST] " : "") + spec.subject,
+    wouldSendTo: spec.wouldSendTo || "",
+    wouldCc: spec.wouldCc || "",
+    wouldReplyTo: (spec.opts && spec.opts.replyTo) || "",
+    htmlBody: (spec.opts && spec.opts.htmlBody) || "",
+    plainBody: spec.plain || "",
+    remainingEmailQuota: getRemainingEmailQuota_(),
+    message: shouldSend
+      ? ("Test email sent to " + testEmail + " (safe mode \u2014 no CC, no sheet changes)")
+      : "Preview loaded"
+  };
+}
+

@@ -548,6 +548,42 @@
     details summary { list-style: none; cursor: pointer; font-size: 13px; font-weight: 700; color: #6f1a22; }
     details summary::-webkit-details-marker { display: none; }
 
+    /* Admin Test Lab */
+    .test-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 12px;
+      border: 1px solid #eae4e1;
+      border-radius: 12px;
+      background: #ffffff;
+      flex-wrap: wrap;
+    }
+    .test-preview-frame {
+      width: 100%;
+      min-height: 460px;
+      border: 1px solid #eae4e1;
+      border-radius: 12px;
+      background: #f6f4f2;
+      display: block;
+    }
+    .test-preview-pre {
+      margin: 0;
+      padding: 14px;
+      background: #faf8f6;
+      border: 1px solid #eae4e1;
+      border-radius: 12px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+      color: #171314;
+      max-height: 460px;
+      overflow: auto;
+    }
+
     @media print {
       body { background: #ffffff !important; }
       .no-print { display: none !important; }
@@ -923,6 +959,68 @@
           <div class="row-between divider-t" style="align-items:center;">
             <button id="saveCaptainsBtn" type="button" class="btn-claret">Save Captain Details</button>
             <span class="fs-xs t-mute">Hidden from shared Club PIN users and public RSVP links.</span>
+          </div>
+        </div>
+
+        <div class="card card-pad stack-md">
+          <div class="row-between" style="align-items:flex-start;gap:12px;">
+            <div>
+              <h2 class="fs-xl fw-800 tight t-ink">Test Lab &mdash; Preview &amp; Test Every Email</h2>
+              <p class="fs-sm t-ink2" style="margin-top:4px;">Check weekly triggers, test interactive captain links, and preview or test-send every email template safely.</p>
+            </div>
+            <span id="testQuotaPill" class="pill pill-pending hidden"></span>
+          </div>
+
+          <div class="gold-box fs-xs fw-600 t-gold-dark">
+            Safe test mode: test emails go <strong>only</strong> to your address below with <code>[TEST]</code> in the subject. Real captains are never CC&rsquo;d, opposition/club addresses are never emailed, and nothing in your Sheet is modified or locked.
+          </div>
+
+          <div class="grid-2">
+            <div class="stack-xs">
+              <label for="testEmailInput" class="label">Send Test Emails To</label>
+              <input id="testEmailInput" type="email" class="input" placeholder="you@example.uk">
+            </div>
+            <div class="stack-xs">
+              <label for="testFixtureSelect" class="label">Test Using Fixture</label>
+              <select id="testFixtureSelect" class="input fs-sm"></select>
+            </div>
+          </div>
+
+          <div id="testTriggersWrap" class="soft-box stack-xs">
+            <div class="label t-claret">Weekly Triggers Status</div>
+            <div id="testTriggersList" class="chip-wrap" style="gap:6px;"></div>
+          </div>
+
+          <div class="soft-box stack-xs">
+            <div class="label t-claret">Test Interactive Links</div>
+            <div id="testLinksRow" class="row" style="flex-wrap:wrap;">
+              <button id="testOpenHomeBtn" type="button" class="btn-soft">Open Home RSVP &#8599;</button>
+              <button id="testOpenAwayBtn" type="button" class="btn-soft">Open Away RSVP &#8599;</button>
+              <button id="testOpenTeamHubBtn" type="button" class="btn-soft">Open Team Hub &#8599;</button>
+              <button id="testCopySquadWaBtn" type="button" class="btn-soft">Copy Squad WhatsApp Check</button>
+            </div>
+          </div>
+
+          <div class="stack-sm">
+            <div class="label t-claret">Preview or Send Test for Each Email</div>
+            <div id="testEmailList" class="stack-sm"></div>
+          </div>
+
+          <div id="testPreviewWrap" class="hidden soft-box stack-sm" style="background:#ffffff;">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+              <div class="fw-800 fs-sm t-ink" id="testPreviewTitle">Email Preview</div>
+              <div class="row" style="flex-wrap:wrap;">
+                <div class="seg-wrap">
+                  <button id="testPrevHtmlBtn" type="button" class="seg-btn active">HTML</button>
+                  <button id="testPrevPlainBtn" type="button" class="seg-btn">Plain Text</button>
+                </div>
+                <button id="testPreviewSendBtn" type="button" class="btn-claret" style="padding:6px 12px;font-size:12.5px;">Send This Test Email</button>
+                <button id="testPreviewCloseBtn" type="button" class="btn-soft" style="padding:6px 12px;font-size:12.5px;">Close</button>
+              </div>
+            </div>
+            <div id="testPreviewMeta" class="soft-box stack-xs fs-xs t-ink2" style="gap:4px;"></div>
+            <iframe id="testPreviewFrame" class="test-preview-frame" sandbox="" title="Test email preview"></iframe>
+            <pre id="testPreviewPlain" class="test-preview-pre hidden"></pre>
           </div>
         </div>
       </div>
@@ -1498,6 +1596,12 @@
         adminUnlocked: false,
         adminConfigured: true,
         adminInvitePrevVenue: "skew_bridge",
+        adminTriggers: null,
+        remainingEmailQuota: null,
+        testFixtureId: "",
+        testEmailAddr: "",
+        testPreview: null,
+        testPreviewTab: "html",
         teamPortal: null,
         adminSettings: null,
         captains: [],
@@ -1757,6 +1861,8 @@
           state.adminUnlocked = true;
           if (res.adminSettings) state.adminSettings = Object.assign({}, res.adminSettings);
           if (res.captains) state.captains = res.captains;
+          if (res.triggers !== undefined) state.adminTriggers = res.triggers;
+          if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
         }
         ensureSelectedDate();
         renderAll();
@@ -2571,6 +2677,206 @@
         renderAdminInvitePreview();
 
         renderCaptains();
+        renderTestLab();
+      }
+
+      /* ---------- Admin Test Lab ---------- */
+      var TEST_EMAIL_ITEMS = [
+        { key: "home_mon", group: "SHC Captain Emails", title: "Monday Home Captain Request", schedule: "Mon 08:00", desc: "1-tap link to confirm home numbers & dietary notes, Tuesday 5pm deadline, and permanent team hub tip." },
+        { key: "derby_mon", group: "SHC Captain Emails", title: "Monday SHC Derby Away Request", schedule: "Mon 08:00", desc: "Sent to the away SHC captain in club derbies (no external opposition invite wording)." },
+        { key: "tue_nudge", group: "SHC Captain Emails", title: "Tuesday Pre-Deadline Nudge", schedule: "Tue 12:00", desc: "Gentle reminder before the 5pm Tuesday cut-off for unconfirmed SHC captains." },
+        { key: "wed_home_nudge", group: "SHC Captain Emails", title: "Wednesday Unconfirmed Captain Reminder", schedule: "Wed 17:00", desc: "Follow-up reminder if an SHC captain still has not confirmed by Wednesday evening." },
+        { key: "away_rsvp_notice", group: "SHC Captain Emails", title: "Instant Opposition RSVP Notice", schedule: "On RSVP", desc: "Confirms visiting team count & dietary notes immediately to the home SHC captain." },
+        { key: "thu_tidworth", group: "SHC Captain Emails", title: "Tidworth Oval Home Briefing", schedule: "Thu 09:00", desc: "Keys, parking, Clarendon Social Club picnic teas & lock-up guide (Tidworth home games only)." },
+        { key: "opp_invite", group: "Opposition, Coordinator & Club Emails", title: "Opposition Match & Teas Invite", schedule: "Manual", desc: "Full Salisbury HC confirmation email with venue, umpires, kit, captain CC & 10-sec RSVP link." },
+        { key: "opp_reminder", group: "Opposition, Coordinator & Club Emails", title: "Wednesday Opposition Auto-Reminder", schedule: "Wed 17:00", desc: "One polite reminder to visiting captains who were invited and have not replied yet." },
+        { key: "wed_coord_summary", group: "Opposition, Coordinator & Club Emails", title: "Coordinator Pending Summary", schedule: "Wed 17:00", desc: "Plain-text digest listing fixtures still unconfirmed ahead of the matchday." },
+        { key: "thu_club_teas", group: "Opposition, Coordinator & Club Emails", title: "Thursday Club Teas Order", schedule: "Thu 18:00", desc: "Skew Bridge vs Tidworth picnic split, allergy highlights & full fixture breakdown table." }
+      ];
+
+      function getTestFixture() {
+        if (!state.fixtures.length) return null;
+        if (state.testFixtureId) {
+          var found = state.fixtures.find(function (f) { return f.fixtureId === state.testFixtureId; });
+          if (found) return found;
+        }
+        var dayList = dayFixtures();
+        return dayList.length ? dayList[0] : state.fixtures[0];
+      }
+
+      function renderTestPreview() {
+        var wrap = document.getElementById("testPreviewWrap");
+        var p = state.testPreview;
+        if (!wrap) return;
+        if (!p) {
+          wrap.classList.add("hidden");
+          return;
+        }
+        wrap.classList.remove("hidden");
+        var metaItem = TEST_EMAIL_ITEMS.find(function (it) { return it.key === p.testType; });
+        document.getElementById("testPreviewTitle").textContent = (metaItem ? metaItem.title : p.testType) + (p.sent ? " — Test Sent" : " — Preview");
+
+        var metaHtml =
+          '<div><strong>Subject:</strong> ' + esc(p.subject || "") + '</div>' +
+          '<div><strong>Would send to (live):</strong> ' + esc(p.wouldSendTo || "—") + '</div>' +
+          (p.wouldCc ? '<div><strong>Would CC (suppressed in test):</strong> ' + esc(p.wouldCc) + '</div>' : '') +
+          (p.wouldReplyTo ? '<div><strong>Reply-To:</strong> ' + esc(p.wouldReplyTo) + '</div>' : '') +
+          (p.sent && p.sentTo ? '<div class="t-green fw-700">Sent safely to: ' + esc(p.sentTo) + '</div>' : '');
+        document.getElementById("testPreviewMeta").innerHTML = metaHtml;
+
+        var hasHtml = !!p.htmlBody;
+        var htmlBtn = document.getElementById("testPrevHtmlBtn");
+        var plainBtn = document.getElementById("testPrevPlainBtn");
+        var frame = document.getElementById("testPreviewFrame");
+        var pre = document.getElementById("testPreviewPlain");
+
+        htmlBtn.disabled = !hasHtml;
+        var showHtml = hasHtml && state.testPreviewTab !== "plain";
+        htmlBtn.classList.toggle("active", showHtml);
+        plainBtn.classList.toggle("active", !showHtml);
+        frame.classList.toggle("hidden", !showHtml);
+        pre.classList.toggle("hidden", showHtml);
+        if (showHtml) {
+          frame.srcdoc = p.htmlBody;
+        } else {
+          pre.textContent = p.plainBody || "";
+        }
+      }
+
+      function renderTestLab() {
+        if (!state.adminUnlocked) return;
+        var emailIn = document.getElementById("testEmailInput");
+        if (emailIn && document.activeElement !== emailIn) {
+          if (!state.testEmailAddr && state.adminSettings && state.adminSettings.COORDINATOR_EMAIL) {
+            state.testEmailAddr = state.adminSettings.COORDINATOR_EMAIL;
+          }
+          emailIn.value = state.testEmailAddr || "";
+        }
+
+        var quotaPill = document.getElementById("testQuotaPill");
+        if (quotaPill) {
+          if (state.remainingEmailQuota !== null && state.remainingEmailQuota >= 0) {
+            quotaPill.className = state.remainingEmailQuota < 15 ? "pill pill-pending" : "pill pill-ready";
+            quotaPill.innerHTML = '<span class="dot ' + (state.remainingEmailQuota < 15 ? "dot-amber" : "dot-green") + '"></span>Daily quota: ' + state.remainingEmailQuota + ' left';
+          } else {
+            quotaPill.className = "pill pill-pending hidden";
+          }
+        }
+
+        var sel = document.getElementById("testFixtureSelect");
+        if (sel) {
+          var fxList = dayFixtures().concat(state.fixtures.filter(function (f) { return f.matchdayDate !== state.selectedDate; }));
+          if (!fxList.length) {
+            sel.innerHTML = '<option value="">Sample fallback fixture (no fixtures loaded)</option>';
+            state.testFixtureId = "";
+          } else {
+            var current = getTestFixture();
+            if (current) state.testFixtureId = current.fixtureId;
+            sel.innerHTML = fxList.map(function (f) {
+              var tag = f.isDerby ? " [Derby]" : (f.venue === "tidworth" ? " [Tidworth]" : "");
+              return '<option value="' + esc(f.fixtureId) + '" ' + (f.fixtureId === state.testFixtureId ? "selected" : "") + '>' +
+                esc(formatShortDate(f.matchdayDate) + " · " + f.time + " · " + f.homeTeam + " v " + f.awayTeam + tag) +
+              '</option>';
+            }).join("");
+          }
+        }
+
+        var trigWrap = document.getElementById("testTriggersWrap");
+        var trigList = document.getElementById("testTriggersList");
+        if (trigWrap && trigList) {
+          if (Array.isArray(state.adminTriggers) && state.adminTriggers.length) {
+            trigWrap.classList.remove("hidden");
+            trigList.innerHTML = state.adminTriggers.map(function (t) {
+              var ok = !!t.installed;
+              return '<span class="pill ' + (ok ? "pill-ready" : "pill-pending") + '" title="' + esc(ok ? "Trigger active" : "Run installTriggers in Apps Script to activate") + '">' +
+                '<span class="dot ' + (ok ? "dot-green" : "dot-amber") + '"></span>' +
+                esc(t.label) + (ok ? "" : " (Missing)") +
+              '</span>';
+            }).join("");
+          } else {
+            trigList.innerHTML = '<span class="fs-xs t-mute">Trigger status loads when connected to your Apps Script backend.</span>';
+          }
+        }
+
+        var listEl = document.getElementById("testEmailList");
+        if (listEl && !listEl.getAttribute("data-rendered")) {
+          listEl.setAttribute("data-rendered", "1");
+          var groups = [];
+          var byGroup = {};
+          TEST_EMAIL_ITEMS.forEach(function (it) {
+            if (!byGroup[it.group]) {
+              byGroup[it.group] = [];
+              groups.push(it.group);
+            }
+            byGroup[it.group].push(it);
+          });
+          listEl.innerHTML = groups.map(function (gName) {
+            return '<div class="soft-box stack-xs">' +
+              '<div class="fs-xs fw-700 t-ink2" style="margin-bottom:2px;">' + esc(gName) + '</div>' +
+              byGroup[gName].map(function (it) {
+                return '<div class="test-row">' +
+                  '<div style="flex:1;min-width:210px;">' +
+                    '<div class="row" style="gap:6px;flex-wrap:wrap;">' +
+                      '<span class="fs-sm fw-700 t-ink">' + esc(it.title) + '</span>' +
+                      '<span class="pill pill-locked">' + esc(it.schedule) + '</span>' +
+                    '</div>' +
+                    '<div class="fs-xs t-mute" style="margin-top:2px;">' + esc(it.desc) + '</div>' +
+                  '</div>' +
+                  '<div class="row" style="gap:6px;">' +
+                    '<button type="button" class="btn-soft" style="padding:6px 12px;font-size:12.5px;" data-test-preview="' + esc(it.key) + '">Preview</button>' +
+                    '<button type="button" class="btn-claret" style="padding:6px 12px;font-size:12.5px;" data-test-send="' + esc(it.key) + '">Send Test</button>' +
+                  '</div>' +
+                '</div>';
+              }).join("") +
+            '</div>';
+          }).join("");
+        }
+
+        renderTestPreview();
+      }
+
+      function runTestEmail(testType, shouldSend, triggerBtn) {
+        if (!state.adminUnlocked) { toast("Unlock Admin Settings first"); return; }
+        if (state.demoMode) { toast("Connect your Apps Script backend to preview & send live test emails."); return; }
+        var emailIn = document.getElementById("testEmailInput");
+        var testEmail = emailIn ? emailIn.value.trim() : "";
+        state.testEmailAddr = testEmail;
+        if (shouldSend && (!testEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(testEmail))) {
+          toast("Enter a valid test email address first");
+          if (emailIn) emailIn.focus();
+          return;
+        }
+        var fx = getTestFixture();
+        var prevLabel = triggerBtn ? triggerBtn.textContent : "";
+        if (triggerBtn) {
+          triggerBtn.disabled = true;
+          triggerBtn.textContent = shouldSend ? "Sending…" : "Loading…";
+        }
+        apiPost({
+          action: shouldSend ? "sendTestEmail" : "previewTestEmail",
+          adminPin: state.adminPin,
+          testType: testType,
+          fixtureId: fx ? fx.fixtureId : "",
+          matchdayDate: fx ? fx.matchdayDate : state.selectedDate,
+          testEmail: testEmail
+        })
+          .then(function (res) {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = prevLabel; }
+            if (!res.ok) { toast(res.error || "Could not run test"); return; }
+            state.testPreview = res;
+            if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
+            state.testPreviewTab = res.htmlBody ? "html" : "plain";
+            renderTestLab();
+            toast(res.message || (shouldSend ? "Test email sent" : "Preview loaded"));
+            if (!shouldSend) {
+              var pw = document.getElementById("testPreviewWrap");
+              if (pw && pw.scrollIntoView) pw.scrollIntoView({ behavior: "smooth", block: "nearest" });
+            }
+          })
+          .catch(function () {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = prevLabel; }
+            toast("Network error");
+          });
       }
 
       /* ---------- Fixture Manage Modal ---------- */
@@ -3326,6 +3632,67 @@
             btn.disabled = false; btn.textContent = "Save Captain Details";
             toast("Network error while saving");
           });
+      });
+
+      // Admin Test Lab controls
+      document.getElementById("testEmailInput").addEventListener("input", function (e) {
+        state.testEmailAddr = e.target.value;
+      });
+      document.getElementById("testFixtureSelect").addEventListener("change", function (e) {
+        state.testFixtureId = e.target.value;
+      });
+      document.getElementById("testEmailList").addEventListener("click", function (e) {
+        var prevBtn = e.target.closest ? e.target.closest("[data-test-preview]") : null;
+        if (prevBtn) {
+          runTestEmail(prevBtn.getAttribute("data-test-preview"), false, prevBtn);
+          return;
+        }
+        var sendBtn = e.target.closest ? e.target.closest("[data-test-send]") : null;
+        if (sendBtn) {
+          runTestEmail(sendBtn.getAttribute("data-test-send"), true, sendBtn);
+        }
+      });
+      document.getElementById("testPrevHtmlBtn").addEventListener("click", function () {
+        if (!state.testPreview || !state.testPreview.htmlBody) return;
+        state.testPreviewTab = "html";
+        renderTestPreview();
+      });
+      document.getElementById("testPrevPlainBtn").addEventListener("click", function () {
+        state.testPreviewTab = "plain";
+        renderTestPreview();
+      });
+      document.getElementById("testPreviewSendBtn").addEventListener("click", function () {
+        if (!state.testPreview) return;
+        runTestEmail(state.testPreview.testType, true, this);
+      });
+      document.getElementById("testPreviewCloseBtn").addEventListener("click", function () {
+        state.testPreview = null;
+        renderTestPreview();
+      });
+      document.getElementById("testOpenHomeBtn").addEventListener("click", function () {
+        var fx = getTestFixture();
+        if (!fx || !fx.homeToken) { toast("Select a fixture with an RSVP token first"); return; }
+        window.open(SITE_URL + "/#rsvp=" + fx.homeToken, "_blank", "noopener");
+      });
+      document.getElementById("testOpenAwayBtn").addEventListener("click", function () {
+        var fx = getTestFixture();
+        if (!fx || !fx.awayToken) { toast("Select a fixture with an RSVP token first"); return; }
+        window.open(SITE_URL + "/#rsvp=" + fx.awayToken, "_blank", "noopener");
+      });
+      document.getElementById("testOpenTeamHubBtn").addEventListener("click", function () {
+        var fx = getTestFixture();
+        if (!fx) { toast("No fixture selected yet"); return; }
+        var cap = getHomeCaptainContact(fx.homeTeam);
+        if (!cap || !cap.teamToken) {
+          toast("Save captain details for " + fx.homeTeam + " first to generate its permanent team link");
+          return;
+        }
+        window.open(SITE_URL + "/#team=" + cap.teamToken, "_blank", "noopener");
+      });
+      document.getElementById("testCopySquadWaBtn").addEventListener("click", function () {
+        var fx = getTestFixture();
+        if (!fx) { toast("No fixture selected yet"); return; }
+        copyText(buildSquadCheckWa(fx, true), "Squad WhatsApp message");
       });
 
       document.getElementById("mOppEmail").addEventListener("input", function (e) {

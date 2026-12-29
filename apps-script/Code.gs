@@ -50,7 +50,8 @@ var DEFAULT_SETTINGS = [
   ["AUTO_NUDGE_WED", "TRUE"],
   ["AUTO_TIDWORTH_THU", "TRUE"],
   ["LOCK_AFTER_CLUB_EMAIL", "TRUE"],
-  ["COORDINATOR_EMAIL", "hello@dave-hillier.co.uk"],
+  ["COORDINATOR_EMAIL", "hockey@dave-hillier.co.uk"],
+  ["SENDER_EMAIL", ""],
   ["SITE_URL", "https://teas.dave-hillier.co.uk"],
   ["STATS_URL", "https://hockey.dave-hillier.co.uk/data/stats.json"],
   ["INVITE_EXTRA_INFO", ""],
@@ -110,6 +111,15 @@ function initialSetup() {
 function installTriggers() {
   installWeeklyTriggers_();
   logAudit_("system", "installTriggers", "Weekly triggers refreshed");
+}
+
+function authorizeSenderAlias() {
+  var aliases = GmailApp.getAliases();
+  var primary = "";
+  try { primary = Session.getEffectiveUser().getEmail() || ""; } catch (e) {}
+  Logger.log("Primary account: " + primary);
+  Logger.log("Verified Gmail 'Send mail as' aliases: " + (aliases.length ? aliases.join(", ") : "(none yet)"));
+  return aliases;
 }
 
 function installWeeklyTriggers_() {
@@ -1076,6 +1086,63 @@ function getRemainingEmailQuota_() {
   return -1;
 }
 
+function getSenderStatus_(settingsOpt) {
+  var s = settingsOpt || getSettings_();
+  var desired = String(s.SENDER_EMAIL || "").trim().toLowerCase();
+  var primaryEmail = "";
+  try {
+    if (typeof Session !== "undefined" && Session.getEffectiveUser) {
+      primaryEmail = String(Session.getEffectiveUser().getEmail() || "").trim().toLowerCase();
+    }
+  } catch (e) {}
+
+  var aliases = [];
+  var gmailAuthorized = false;
+  try {
+    if (typeof GmailApp !== "undefined" && GmailApp.getAliases) {
+      var rawAliases = GmailApp.getAliases();
+      if (Array.isArray(rawAliases)) {
+        aliases = rawAliases.map(function (a) { return String(a || "").trim(); }).filter(Boolean);
+      }
+      gmailAuthorized = true;
+    }
+  } catch (err) {
+    gmailAuthorized = false;
+  }
+
+  if (!desired) {
+    return { configured: "", effectiveFrom: primaryEmail, mode: "default", verified: true, gmailAuthorized: gmailAuthorized, aliases: aliases };
+  }
+  if (primaryEmail && desired === primaryEmail) {
+    return { configured: desired, effectiveFrom: primaryEmail, mode: "primary", verified: true, gmailAuthorized: gmailAuthorized, aliases: aliases };
+  }
+  for (var i = 0; i < aliases.length; i++) {
+    if (aliases[i].toLowerCase() === desired) {
+      return { configured: desired, effectiveFrom: aliases[i], mode: "alias", verified: true, gmailAuthorized: true, aliases: aliases };
+    }
+  }
+  if (!gmailAuthorized) {
+    return { configured: desired, effectiveFrom: primaryEmail, mode: "needs_auth", verified: false, gmailAuthorized: false, aliases: [] };
+  }
+  return { configured: desired, effectiveFrom: primaryEmail, mode: "not_verified", verified: false, gmailAuthorized: true, aliases: aliases };
+}
+
+function sendShcEmail_(to, subject, plain, opts) {
+  var baseOpts = opts || {};
+  var status = getSenderStatus_();
+  if (status.mode === "alias" && typeof GmailApp !== "undefined" && GmailApp.sendEmail) {
+    try {
+      var sendOpts = cloneObj_(baseOpts);
+      sendOpts.from = status.effectiveFrom;
+      GmailApp.sendEmail(to, subject, plain, sendOpts);
+      return;
+    } catch (err) {
+      Logger.log("GmailApp alias send failed, falling back to MailApp: " + err);
+    }
+  }
+  MailApp.sendEmail(to, subject, plain, baseOpts);
+}
+
 function buildAdminPayload_() {
   var base = buildDashboardPayload_();
   var settings = getSettings_();
@@ -1084,6 +1151,7 @@ function buildAdminPayload_() {
   var admSettings = {
     CLUB_TEAS_EMAIL: settings.CLUB_TEAS_EMAIL || "",
     COORDINATOR_EMAIL: settings.COORDINATOR_EMAIL || "",
+    SENDER_EMAIL: settings.SENDER_EMAIL || "",
     AUTO_EMAIL_HOME_CAPTAINS_MON: toBool_(settings.AUTO_EMAIL_HOME_CAPTAINS_MON),
     AUTO_NUDGE_TUE: toBool_(settings.AUTO_NUDGE_TUE),
     AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
@@ -1098,6 +1166,7 @@ function buildAdminPayload_() {
   base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
   base.triggers = getInstalledTriggersSummary_();
   base.remainingEmailQuota = getRemainingEmailQuota_();
+  base.senderStatus = getSenderStatus_(settings);
   return base;
 }
 
@@ -1586,6 +1655,13 @@ function handleSaveSettings_(s) {
     }
     updates.COORDINATOR_EMAIL = cem;
   }
+  if (s.SENDER_EMAIL !== undefined) {
+    var sem = cleanStr_(s.SENDER_EMAIL, 120).toLowerCase();
+    if (sem && !isValidEmail_(sem)) {
+      return { ok: false, error: "Sender alias email does not look valid." };
+    }
+    updates.SENDER_EMAIL = sem;
+  }
   ["AUTO_EMAIL_HOME_CAPTAINS_MON", "AUTO_NUDGE_TUE", "AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL"].forEach(function (k) {
     if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
   });
@@ -1827,7 +1903,7 @@ function handleSendClubEmail_(matchdayDate, actor) {
   if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
     opts.replyTo = settings.COORDINATOR_EMAIL;
   }
-  MailApp.sendEmail(clubEmail, subject, textBody, opts);
+  sendShcEmail_(clubEmail, subject, textBody, opts);
 
   var sentStamp = formatShortUkTimestamp_();
   var lockAfter = toBool_(settings.LOCK_AFTER_CLUB_EMAIL);
@@ -2286,7 +2362,7 @@ function sendWednesdayNudges() {
   });
 
   if (pendingSummary.length && isValidEmail_(settings.COORDINATOR_EMAIL)) {
-    MailApp.sendEmail(
+    sendShcEmail_(
       settings.COORDINATOR_EMAIL,
       "SHC Teas \u2014 Pending confirmations for " + formatShortDate_(nextDate),
       "The following fixtures still need confirmation ahead of " + formatMatchdayLabel_(nextDate) + ":\n\n- " + pendingSummary.join("\n- ") + "\n\nOpen dashboard: " + siteUrl,
@@ -2317,7 +2393,7 @@ function sendThursdayTidworthGuides() {
     var fx = e.fixture;
     var to = homeCapEmails[normalizeTeamKey_(fx.homeTeam)] || settings.COORDINATOR_EMAIL;
     if (!isValidEmail_(to)) return;
-    MailApp.sendEmail(
+    sendShcEmail_(
       to,
       "Tidworth Oval Home Game Info \u2014 " + fx.homeTeam + " (" + formatShortDate_(nextDate) + ")",
       buildTidworthPlainText_(fx),
@@ -2339,7 +2415,7 @@ function sendThursdayClubTeasEmail() {
 
   if (!isValidEmail_(settings.CLUB_TEAS_EMAIL)) {
     if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
-      MailApp.sendEmail(
+      sendShcEmail_(
         settings.COORDINATOR_EMAIL,
         "SHC Teas \u2014 Club email not set yet (" + formatShortDate_(nextDate) + ")",
         "Thursday's automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.\n\nAdd the club email in the Admin tab to enable automatic sends.",
@@ -2494,7 +2570,7 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
 
 function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail) {
   var built = buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail);
-  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
+  sendShcEmail_(built.to, built.subject, built.plain, built.opts);
 }
 
 function buildAwayRsvpCaptainNotice_(fx, capEmail) {
@@ -2551,7 +2627,7 @@ function buildAwayRsvpCaptainNotice_(fx, capEmail) {
 
 function sendAwayRsvpCaptainNotice_(fx, capEmail) {
   var built = buildAwayRsvpCaptainNotice_(fx, capEmail);
-  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
+  sendShcEmail_(built.to, built.subject, built.plain, built.opts);
 }
 
 function buildHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
@@ -2668,7 +2744,7 @@ function buildHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, 
 
 function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
   var built = buildHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl);
-  MailApp.sendEmail(built.to, built.subject, built.plain, built.opts);
+  sendShcEmail_(built.to, built.subject, built.plain, built.opts);
 }
 
 function buildClubTeasEmailHtml_(label, fixtures) {
@@ -3154,10 +3230,15 @@ function handleTestEmail_(body, shouldSend) {
     return spec;
   }
 
+  var senderSt = getSenderStatus_();
+  var wouldFrom = senderSt.effectiveFrom
+    ? ("Salisbury Hockey Club \u2014 Matchday Teas <" + senderSt.effectiveFrom + ">" + ((senderSt.configured && !senderSt.verified) ? " (alias not active yet)" : ""))
+    : "Salisbury Hockey Club \u2014 Matchday Teas (script owner account)";
+
   if (shouldSend) {
     var sendOpts = cloneObj_(spec.opts);
     delete sendOpts.cc;
-    MailApp.sendEmail(testEmail, "[TEST] " + spec.subject, spec.plain, sendOpts);
+    sendShcEmail_(testEmail, "[TEST] " + spec.subject, spec.plain, sendOpts);
     logAudit_("admin", "sendTestEmail", testType + " -> " + testEmail + " (" + spec.fixtureLabel + ")");
   }
 
@@ -3167,6 +3248,7 @@ function handleTestEmail_(body, shouldSend) {
     sent: Boolean(shouldSend),
     sentTo: shouldSend ? testEmail : "",
     subject: (shouldSend ? "[TEST] " : "") + spec.subject,
+    wouldFrom: wouldFrom,
     wouldSendTo: spec.wouldSendTo || "",
     wouldCc: spec.wouldCc || "",
     wouldReplyTo: (spec.opts && spec.opts.replyTo) || "",

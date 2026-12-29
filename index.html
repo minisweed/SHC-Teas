@@ -830,9 +830,18 @@
             </div>
             <div class="stack-xs">
               <label for="coordEmailInput" class="label">Coordinator Reply-To Email</label>
-              <input id="coordEmailInput" type="email" class="input" placeholder="hello@dave-hillier.co.uk">
+              <input id="coordEmailInput" type="email" class="input" placeholder="hockey@dave-hillier.co.uk">
               <p class="fs-xs t-mute">Fallback reply-to when a team has no captain assigned yet, plus weekly coordinator alerts.</p>
             </div>
+          </div>
+
+          <div class="stack-xs">
+            <div class="row-between" style="gap:8px;align-items:center;">
+              <label for="senderEmailInput" class="label" style="margin:0;">Sender Email (From Alias)</label>
+              <span id="senderAliasBadge" class="hidden pill"></span>
+            </div>
+            <input id="senderEmailInput" type="email" class="input" placeholder="hockey@dave-hillier.co.uk">
+            <p id="senderAliasHint" class="fs-xs t-mute">Optional &mdash; enter a verified Gmail &ldquo;Send mail as&rdquo; alias (e.g. hockey@dave-hillier.co.uk) so all club emails send from that address instead of your personal email.</p>
           </div>
 
           <div class="soft-box stack-sm">
@@ -1645,6 +1654,7 @@
         adminInvitePrevVenue: "skew_bridge",
         adminTriggers: null,
         remainingEmailQuota: null,
+        senderStatus: null,
         testFixtureId: "",
         testEmailAddr: "",
         testPreview: null,
@@ -1922,6 +1932,7 @@
           if (res.captains) state.captains = res.captains;
           if (res.triggers !== undefined) state.adminTriggers = res.triggers;
           if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
+          if (res.senderStatus !== undefined) state.senderStatus = res.senderStatus;
         }
         ensureSelectedDate();
         renderAll();
@@ -2749,6 +2760,36 @@
         if (document.activeElement !== emIn) emIn.value = s.CLUB_TEAS_EMAIL || "";
         var cIn = document.getElementById("coordEmailInput");
         if (document.activeElement !== cIn) cIn.value = s.COORDINATOR_EMAIL || "";
+        var sIn = document.getElementById("senderEmailInput");
+        if (sIn && document.activeElement !== sIn) sIn.value = s.SENDER_EMAIL || "";
+
+        var sBadge = document.getElementById("senderAliasBadge");
+        var sHint = document.getElementById("senderAliasHint");
+        var defaultHint = "Optional — enter a verified Gmail \u201cSend mail as\u201d alias (e.g. hockey@dave-hillier.co.uk) so all club emails send from that address instead of your personal email.";
+        if (sBadge && sHint) {
+          var st = state.senderStatus;
+          if (st && st.mode === "alias") {
+            sBadge.className = "pill pill-ready";
+            sBadge.innerHTML = '<span class="dot dot-green"></span>Alias active \u2713';
+            sHint.textContent = "All emails send from " + st.effectiveFrom + ".";
+          } else if (st && st.mode === "primary") {
+            sBadge.className = "pill pill-ready";
+            sBadge.innerHTML = '<span class="dot dot-green"></span>Active \u2713';
+            sHint.textContent = "Matches the Google account running Apps Script (" + st.effectiveFrom + ").";
+          } else if (st && st.mode === "needs_auth") {
+            sBadge.className = "pill pill-pending";
+            sBadge.innerHTML = '<span class="dot dot-amber"></span>Authorize once';
+            sHint.textContent = "Saved — run authorizeSenderAlias once in the Apps Script editor to approve Gmail alias sending (emails fall back safely until then).";
+          } else if (st && st.mode === "not_verified") {
+            sBadge.className = "pill pill-pending";
+            sBadge.innerHTML = '<span class="dot dot-amber"></span>Verify in Gmail';
+            sHint.textContent = "Add " + st.configured + " under Gmail \u2192 Settings \u2192 Accounts \u2192 \u201cSend mail as\u201d, verify it, then reload Admin.";
+          } else {
+            sBadge.className = "hidden pill";
+            sBadge.textContent = "";
+            sHint.textContent = defaultHint;
+          }
+        }
 
         document.getElementById("optAutoHomeMon").checked = !!s.AUTO_EMAIL_HOME_CAPTAINS_MON;
         document.getElementById("optAutoNudgeTue").checked = !!s.AUTO_NUDGE_TUE;
@@ -2815,6 +2856,7 @@
         document.getElementById("testPreviewTitle").textContent = (metaItem ? metaItem.title : p.testType) + (p.sent ? " — Test Sent" : " — Preview");
 
         var metaHtml =
+          (p.wouldFrom ? '<div><strong>From:</strong> ' + esc(p.wouldFrom) + '</div>' : '') +
           '<div><strong>Subject:</strong> ' + esc(p.subject || "") + '</div>' +
           '<div><strong>Would send to (live):</strong> ' + esc(p.wouldSendTo || "—") + '</div>' +
           (p.wouldCc ? '<div><strong>Would CC (suppressed in test):</strong> ' + esc(p.wouldCc) + '</div>' : '') +
@@ -3375,7 +3417,8 @@
           state.adminUnlocked = true;
           state.adminSettings = state.adminSettings || {
             CLUB_TEAS_EMAIL: "",
-            COORDINATOR_EMAIL: "hello@dave-hillier.co.uk",
+            COORDINATOR_EMAIL: "hockey@dave-hillier.co.uk",
+            SENDER_EMAIL: "",
             AUTO_EMAIL_HOME_CAPTAINS_MON: true,
             AUTO_NUDGE_TUE: true,
             AUTO_SEND_CLUB_THU: true,
@@ -3514,6 +3557,7 @@
       // Admin settings controls
       document.getElementById("clubEmailInput").addEventListener("input", function (e) { if (state.adminSettings) { state.adminSettings.CLUB_TEAS_EMAIL = e.target.value; renderClubEmail(); renderSaturday(); } });
       document.getElementById("coordEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.COORDINATOR_EMAIL = e.target.value; });
+      document.getElementById("senderEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.SENDER_EMAIL = e.target.value; });
       document.getElementById("optAutoHomeMon").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_EMAIL_HOME_CAPTAINS_MON = e.target.checked; });
       document.getElementById("optAutoNudgeTue").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_TUE = e.target.checked; });
       document.getElementById("optAutoClub").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_SEND_CLUB_THU = e.target.checked; });

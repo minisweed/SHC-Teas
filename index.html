@@ -1147,8 +1147,10 @@
         <!-- Email Opposition pane -->
         <div id="mpane-email" class="hidden stack-md">
           <div class="stack-xs">
-            <label for="mOppEmail" class="label">Opposition Captain Email</label>
-            <input id="mOppEmail" type="email" class="input" placeholder="captain@club.example.uk">
+            <label for="mOppEmail" class="label">Opposition Email(s)</label>
+            <input id="mOppEmail" type="text" inputmode="email" autocomplete="off" spellcheck="false" class="input" placeholder="captain@club.example.uk, fixtures@club.example.uk">
+            <div class="fs-xs t-mute">Separate multiple emails with a comma or semicolon (up to 5).</div>
+            <div id="mOppEmailCount" class="hidden fs-xs fw-600 t-claret"></div>
             <div id="mOppEmailPrefillHint" class="hidden fs-xs t-claret fw-600"></div>
             <div id="mSavedChipsLabel" class="hidden fs-xs t-mute" style="margin-top:4px;"></div>
             <div id="mSavedChips" class="chip-wrap" style="margin-top:4px;"></div>
@@ -1392,6 +1394,35 @@
         } while (s !== prev && s.length > 0);
         if (s.length < 4 || s === "salisbury") return "";
         return s;
+      }
+
+      function parseEmailList(raw, maxCount) {
+        var limit = maxCount || 5;
+        var parts = String(raw || "").split(/[,;\r\n]+/);
+        var emails = [];
+        var invalid = [];
+        var seen = {};
+        for (var i = 0; i < parts.length; i++) {
+          var item = parts[i].trim();
+          if (!item) continue;
+          var angle = item.match(/<([^<>]+)>/);
+          if (angle) item = angle[1].trim();
+          var lower = item.toLowerCase();
+          if (lower.length > 120 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower)) {
+            invalid.push(item);
+            continue;
+          }
+          if (!seen[lower]) {
+            seen[lower] = true;
+            emails.push(lower);
+          }
+        }
+        return {
+          emails: emails,
+          invalid: invalid,
+          tooMany: emails.length > limit,
+          formatted: emails.slice(0, limit).join(", ")
+        };
       }
 
       function findExactOppEmail(teamName) {
@@ -2180,7 +2211,8 @@
               '<summary>' + (r.awayInviteSentAt ? 'Resend or update opposition invite' : 'Send opposition invite email') + '</summary>' +
               '<div class="stack-xs" style="margin-top:10px;">' +
                 (r.awayInviteSentAt ? '<div class="fs-xs t-claret fw-600">Invite already sent (' + esc(r.awayInviteSentAt) + ')</div>' : '') +
-                '<input id="pubOppEmail" type="email" class="input fs-sm" placeholder="opp.captain@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
+                '<input id="pubOppEmail" type="text" inputmode="email" autocomplete="off" spellcheck="false" class="input fs-sm" placeholder="captain@club.example.uk, fixtures@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
+                '<div class="fs-xs t-mute">Separate multiple emails with a comma or semicolon (up to 5).</div>' +
                 (r.awayEmailPrefilled ? '<div class="fs-xs t-claret fw-600">Pre-filled from saved contact for ' + esc(r.awayTeam) + ' &mdash; check before sending</div>' : '') +
                 sameClubHtml +
                 '<button id="pubSendOpp" type="button" class="btn-soft w-full">Email Opposition RSVP Link</button>' +
@@ -2265,8 +2297,12 @@
           var sendOppBtn = document.getElementById("pubSendOpp");
           if (sendOppBtn) {
             sendOppBtn.addEventListener("click", function () {
-              var em = document.getElementById("pubOppEmail").value.trim();
-              if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+              var rawEm = document.getElementById("pubOppEmail").value;
+              var parsedOpp = parseEmailList(rawEm, 5);
+              if (parsedOpp.invalid.length) { toast("Check this email address: " + parsedOpp.invalid[0]); return; }
+              if (!parsedOpp.emails.length) { toast("Enter at least one valid opposition email"); return; }
+              if (parsedOpp.tooMany) { toast("Maximum 5 opposition emails per invite"); return; }
+              var em = parsedOpp.formatted;
               sendOppBtn.disabled = true; sendOppBtn.textContent = "Sending…";
               apiPost({ action: "sendOppositionEmail", token: r.token, email: em, autoRemind: true })
                 .then(function (res) {
@@ -3064,6 +3100,7 @@
         // Email pane
         var oppIn = document.getElementById("mOppEmail");
         if (document.activeElement !== oppIn) oppIn.value = d.awayEmail;
+        syncOppEmailCountUi(d.awayEmail);
         var prefHint = document.getElementById("mOppEmailPrefillHint");
         if (d.awayEmailPrefilled) {
           prefHint.textContent = "Pre-filled from saved contact for " + fx.awayTeam + " — check before sending";
@@ -3102,6 +3139,7 @@
             d.awayEmail = c.email;
             d.awayEmailPrefilled = false;
             document.getElementById("mOppEmail").value = c.email;
+            syncOppEmailCountUi(c.email);
             prefHint.classList.add("hidden");
             renderOppPreview(fx);
           });
@@ -3131,6 +3169,22 @@
         var emailCapBtn = document.getElementById("mEmailHomeCapBtn");
         emailCapBtn.classList.toggle("hidden", !(fx.hasCaptainEmail && !fx.locked));
         emailCapBtn.textContent = fx.homeRequestSentAt ? "Resend Email" : "Email Captain";
+      }
+
+      function syncOppEmailCountUi(raw) {
+        var el = document.getElementById("mOppEmailCount");
+        if (!el) return;
+        var parsed = parseEmailList(raw, 5);
+        if (parsed.tooMany) {
+          el.textContent = "Maximum 5 recipients per invite";
+          el.classList.remove("hidden");
+        } else if (parsed.emails.length > 1 && !parsed.invalid.length) {
+          el.textContent = "Sending to " + parsed.emails.length + " recipients";
+          el.classList.remove("hidden");
+        } else {
+          el.textContent = "";
+          el.classList.add("hidden");
+        }
       }
 
       function renderOppPreview(fx) {
@@ -3166,9 +3220,10 @@
           captainHtml: capHtml,
           note: d.oppNote.trim()
         });
+        var toParsed = parseEmailList(d.awayEmail, 5);
         document.getElementById("mOppPreview").innerHTML =
           '<div class="fw-700 t-claret">Subject: Match confirmation: ' + esc(fullHome) + ' v ' + esc(fx.awayTeam) + ' — ' + formatShortDate(fx.matchdayDate) + ' (' + esc(fx.time) + ')</div>' +
-          '<div><strong>To:</strong> ' + esc(d.awayEmail || "opposition@club.example.uk") + '</div>' +
+          '<div><strong>To:</strong> ' + esc(toParsed.formatted || d.awayEmail || "opposition@club.example.uk") + '</div>' +
           (ccLabel ? '<div><strong>CC:</strong> ' + esc(ccLabel) + '</div>' : '') +
           '<div><strong>Reply-To:</strong> ' + esc(replyLabel) + '</div>' +
           '<div class="divider-t stack-xs" style="margin-top:6px;padding-top:8px;gap:8px;line-height:1.5;">' + bodyHtml + '</div>';
@@ -3779,6 +3834,7 @@
         state.modalDraft.awayEmailPrefilled = false;
         var hint = document.getElementById("mOppEmailPrefillHint");
         if (hint) hint.classList.add("hidden");
+        syncOppEmailCountUi(e.target.value);
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
         if (fx) renderOppPreview(fx);
       });
@@ -3803,8 +3859,11 @@
       document.getElementById("mOppRemind").addEventListener("change", function (e) { state.modalDraft.autoRemind = e.target.checked; });
       document.getElementById("mTogglePrevBtn").addEventListener("click", function () { document.getElementById("mOppPreview").classList.toggle("hidden"); });
       document.getElementById("mSendOppBtn").addEventListener("click", function () {
-        var em = String(state.modalDraft.awayEmail || "").trim();
-        if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+        var parsedOpp = parseEmailList(state.modalDraft.awayEmail, 5);
+        if (parsedOpp.invalid.length) { toast("Check this email address: " + parsedOpp.invalid[0]); return; }
+        if (!parsedOpp.emails.length) { toast("Enter at least one valid opposition email"); return; }
+        if (parsedOpp.tooMany) { toast("Maximum 5 opposition emails per invite"); return; }
+        var em = parsedOpp.formatted;
         var replyToVal = state.adminUnlocked ? String(state.modalDraft.replyTo || "").trim() : "";
         if (state.adminUnlocked && replyToVal && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(replyToVal)) { toast("Enter a valid reply-to captain email"); return; }
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });

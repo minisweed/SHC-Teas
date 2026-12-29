@@ -69,6 +69,7 @@ var SC_NEUTRAL_TEAMS = {
 };
 
 var MAX_INVITES_PER_FIXTURE = 3;
+var MAX_OPP_EMAILS = 5;
 
 /* -------------------------------------------------------------------------- */
 /* One-time setup & weekly trigger installation                               */
@@ -253,6 +254,46 @@ function formatMultilineHtml_(text) {
 function isValidEmail_(email) {
   var s = String(email || "").trim();
   return s.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s);
+}
+
+function parseEmailList_(raw, maxCount) {
+  var limit = maxCount || MAX_OPP_EMAILS;
+  var parts = String(raw || "").split(/[,;\r\n]+/);
+  var emails = [];
+  var invalid = [];
+  var seen = {};
+  for (var i = 0; i < parts.length; i++) {
+    var item = parts[i].trim();
+    if (!item) continue;
+    var angle = item.match(/<([^<>]+)>/);
+    if (angle) item = angle[1].trim();
+    var lower = item.toLowerCase();
+    if (!isValidEmail_(lower)) {
+      invalid.push(item);
+      continue;
+    }
+    if (!seen[lower]) {
+      seen[lower] = true;
+      emails.push(lower);
+    }
+  }
+  return {
+    emails: emails,
+    invalid: invalid,
+    tooMany: emails.length > limit,
+    formatted: emails.slice(0, limit).join(", ")
+  };
+}
+
+function normalizeEmailList_(raw, maxCount) {
+  var parsed = parseEmailList_(raw, maxCount);
+  if (!parsed.emails.length || parsed.invalid.length || parsed.tooMany) return "";
+  return parsed.formatted;
+}
+
+function firstValidEmail_(raw) {
+  var parsed = parseEmailList_(raw, MAX_OPP_EMAILS);
+  return parsed.emails.length ? parsed.emails[0] : "";
 }
 
 function toBool_(val) {
@@ -862,8 +903,9 @@ function getExactOppositionEmail_(teamName, contactsOpt) {
   var contacts = contactsOpt || readContacts_();
   for (var i = 0; i < contacts.length; i++) {
     var c = contacts[i];
-    if (c.type === "opposition" && normalizeTeamKey_(c.teamName) === target && isValidEmail_(c.email)) {
-      return String(c.email).trim().toLowerCase();
+    if (c.type === "opposition" && normalizeTeamKey_(c.teamName) === target) {
+      var norm = normalizeEmailList_(c.email, MAX_OPP_EMAILS);
+      if (norm) return norm;
     }
   }
   return "";
@@ -878,12 +920,14 @@ function getSameClubOppositionContacts_(teamName, contactsOpt) {
   var seen = {};
   for (var i = 0; i < contacts.length; i++) {
     var c = contacts[i];
-    if (c.type !== "opposition" || !isValidEmail_(c.email)) continue;
+    if (c.type !== "opposition") continue;
+    var norm = normalizeEmailList_(c.email, MAX_OPP_EMAILS);
+    if (!norm) continue;
     var ck = normalizeTeamKey_(c.teamName);
     if (!ck || ck === target || seen[ck]) continue;
     if (extractClubPrefix_(c.teamName) === prefix) {
       seen[ck] = true;
-      out.push({ teamName: c.teamName, email: String(c.email).trim().toLowerCase() });
+      out.push({ teamName: c.teamName, email: norm });
       if (out.length >= 4) break;
     }
   }
@@ -893,8 +937,14 @@ function getSameClubOppositionContacts_(teamName, contactsOpt) {
 function upsertContact_(type, teamName, email) {
   var cleanType = type === "home_captain" ? "home_captain" : "opposition";
   var cleanTeam = cleanStr_(teamName, 80);
-  var cleanEmail = cleanStr_(email, 120).toLowerCase();
-  if (!cleanTeam || !isValidEmail_(cleanEmail)) return;
+  var cleanEmail;
+  if (cleanType === "home_captain") {
+    cleanEmail = cleanStr_(email, 120).toLowerCase();
+    if (!cleanTeam || !isValidEmail_(cleanEmail)) return;
+  } else {
+    cleanEmail = normalizeEmailList_(email, MAX_OPP_EMAILS);
+    if (!cleanTeam || !cleanEmail || cleanEmail.length > 400) return;
+  }
 
   var targetKey = normalizeTeamKey_(cleanTeam);
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -1428,7 +1478,7 @@ function handleSaveFixture_(data) {
     if (data.awayDf !== undefined) fx.awayDf = clampInt_(data.awayDf, 0, 30, fx.awayDf);
     if (data.awayNotes !== undefined) fx.awayNotes = cleanStr_(data.awayNotes, 300);
     if (data.awayConfirmed !== undefined) fx.awayConfirmed = toBool_(data.awayConfirmed);
-    if (data.awayEmail !== undefined) fx.awayEmail = cleanStr_(data.awayEmail, 120);
+    if (data.awayEmail !== undefined) fx.awayEmail = cleanStr_(data.awayEmail, 400);
     if (data.umpSource !== undefined) fx.umpSource = data.umpSource === "sc" ? "sc" : "shc";
     if (data.umpires !== undefined) fx.umpires = cleanStr_(data.umpires, 120) || "TBC";
     if (data.keyHolder !== undefined) fx.keyHolder = cleanStr_(data.keyHolder, 80);
@@ -1471,7 +1521,7 @@ function handleSaveFixture_(data) {
       awayPlayers: clampInt_(data.awayPlayers, 0, 30, 0),
       awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
       awayConfirmed: toBool_(data.awayConfirmed),
-      awayEmail: cleanStr_(data.awayEmail, 120),
+      awayEmail: cleanStr_(data.awayEmail, 400),
       inviteSentAt: "",
       inviteCount: 0,
       autoRemind: true,
@@ -1685,10 +1735,17 @@ function handleSendOppositionEmail_(body) {
   }
 
   var fx = match.fixture;
-  var email = cleanStr_(body.email, 120).toLowerCase();
-  if (!isValidEmail_(email)) {
-    return { ok: false, error: "Please enter a valid opposition email address." };
+  var parsedOpp = parseEmailList_(body.email, MAX_OPP_EMAILS);
+  if (parsedOpp.invalid.length) {
+    return { ok: false, error: "This opposition email does not look valid: " + parsedOpp.invalid[0] };
   }
+  if (!parsedOpp.emails.length) {
+    return { ok: false, error: "Please enter at least one valid opposition email address." };
+  }
+  if (parsedOpp.tooMany) {
+    return { ok: false, error: "Please enter up to " + MAX_OPP_EMAILS + " opposition email addresses at once." };
+  }
+  var email = parsedOpp.formatted;
 
   // Only Admin PIN callers may override replyTo or persist default captain emails
   var explicitReplyTo = "";
@@ -2218,8 +2275,9 @@ function sendWednesdayNudges() {
         }
       } else {
         pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.inviteSentAt ? " (away invited)" : (fx.awayEmail ? " (away email saved, not invited yet)" : " (away not invited)")));
-        if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
-          sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
+        var awayTo = normalizeEmailList_(fx.awayEmail, MAX_OPP_EMAILS);
+        if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && awayTo) {
+          sendBrandedOppositionEmail_(fx, awayTo, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
           fx.reminderSentAt = formatShortUkTimestamp_();
           updateFixtureRow_(entry.rowIndex, fx);
         }
@@ -2340,9 +2398,12 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
   var extraInfo = String(settings.INVITE_EXTRA_INFO || "").trim();
   var signOff = String(settings.INVITE_SIGN_OFF !== undefined ? settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF).trim() || DEFAULT_SIGN_OFF;
 
+  var toParsed = parseEmailList_(email, MAX_OPP_EMAILS);
+  var toHeader = toParsed.emails.length ? toParsed.formatted : cleanStr_(email, 400);
   var effectiveCc = "";
-  if (ccEmail && isValidEmail_(ccEmail) && String(ccEmail).trim().toLowerCase() !== String(email).trim().toLowerCase()) {
-    effectiveCc = String(ccEmail).trim().toLowerCase();
+  var ccNorm = String(ccEmail || "").trim().toLowerCase();
+  if (ccNorm && isValidEmail_(ccNorm) && toParsed.emails.indexOf(ccNorm) === -1) {
+    effectiveCc = ccNorm;
   }
   var cap = getHomeCaptainContact_(fx.homeTeam);
   var capParts = buildCaptainContactParts_(fullHome, cap, effectiveCc);
@@ -2428,7 +2489,7 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
   if (replyTo) opts.replyTo = replyTo;
   if (effectiveCc) opts.cc = effectiveCc;
 
-  return { to: email, subject: subject, plain: plain, opts: opts, effectiveCc: effectiveCc };
+  return { to: toHeader, subject: subject, plain: plain, opts: opts, effectiveCc: effectiveCc };
 }
 
 function sendBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo, isReminder, ccEmail) {
@@ -2450,7 +2511,7 @@ function buildAwayRsvpCaptainNotice_(fx, capEmail) {
     df: clampInt_(fx.awayDf, 0, 30, 0),
     notes: String(fx.awayNotes || "").trim()
   });
-  var replyEmail = fx.isDerby ? getHomeCaptainEmail_(fx.awayTeam) : (isValidEmail_(fx.awayEmail) ? String(fx.awayEmail).trim().toLowerCase() : "");
+  var replyEmail = fx.isDerby ? getHomeCaptainEmail_(fx.awayTeam) : firstValidEmail_(fx.awayEmail);
 
   var subject = "Teas RSVP received: " + fx.awayTeam + " (" + awayLabel + ") \u2014 " + fx.homeTeam + ", " + formatShortDate_(fx.matchdayDate);
   var bodyHtml =

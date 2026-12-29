@@ -29,7 +29,7 @@ var FIXTURE_HEADERS = [
   "awayPlayers", "awayVeg", "awayVegan", "awayGf", "awayDf", "awayNotes", "awayConfirmed",
   "awayEmail", "inviteSentAt", "inviteCount", "autoRemind", "reminderSentAt",
   "umpSource", "umpires", "keyHolder",
-  "homeToken", "awayToken", "locked", "clubEmailSentAt", "updatedAt", "homeRequestSentAt"
+  "homeToken", "awayToken", "locked", "clubEmailSentAt", "updatedAt", "homeRequestSentAt", "umpireTeas", "umpireNotes"
 ];
 
 var CONTACT_HEADERS = ["type", "teamName", "email", "updatedAt", "contactName", "phone", "teamToken"];
@@ -487,9 +487,17 @@ function formatShcTeam(rawName, section) {
   return name;
 }
 
+function umpireTeasCount_(fx) {
+  if (fx.teasMode === "no") return 0;
+  if (fx.umpireTeas !== undefined && fx.umpireTeas !== "" && fx.umpireTeas !== null && isFinite(Number(fx.umpireTeas))) {
+    return clampInt_(fx.umpireTeas, 0, 2, fx.includeUmpires ? 2 : 0);
+  }
+  return fx.includeUmpires ? 2 : 0;
+}
+
 function homeTotal_(fx) {
   if (fx.teasMode === "no") return 0;
-  return clampInt_(fx.homePlayers, 0, 30, 0) + (fx.includeUmpires ? 2 : 0);
+  return clampInt_(fx.homePlayers, 0, 30, 0) + umpireTeasCount_(fx);
 }
 
 function awayTotal_(fx) {
@@ -498,16 +506,19 @@ function awayTotal_(fx) {
 }
 
 function combinedDiet_(fx) {
-  var notes = [fx.homeNotes, fx.awayNotes]
+  var parts = [fx.homeNotes, fx.awayNotes]
     .map(function (s) { return String(s || "").trim(); })
-    .filter(Boolean)
-    .join("; ");
+    .filter(Boolean);
+  var umpNote = String(fx.umpireNotes || "").trim();
+  if (umpireTeasCount_(fx) > 0 && umpNote) {
+    parts.push("Umpires: " + umpNote);
+  }
   return {
     veg: clampInt_(fx.homeVeg, 0, 30, 0) + clampInt_(fx.awayVeg, 0, 30, 0),
     vegan: clampInt_(fx.homeVegan, 0, 30, 0) + clampInt_(fx.awayVegan, 0, 30, 0),
     gf: clampInt_(fx.homeGf, 0, 30, 0) + clampInt_(fx.awayGf, 0, 30, 0),
     df: clampInt_(fx.homeDf, 0, 30, 0) + clampInt_(fx.awayDf, 0, 30, 0),
-    notes: notes
+    notes: parts.join("; ")
   };
 }
 
@@ -568,6 +579,11 @@ function rowToFixture_(row, displayRow, tz) {
     : rawLabel;
   var cleanTime = normalizeTimeCell_(obj.time, displayRow ? displayRow[timeIdx] : null, tz);
   var cleanUpdated = isDateObj_(obj.updatedAt) ? obj.updatedAt.toISOString() : String(obj.updatedAt || "");
+  var incUmps = toBool_(obj.includeUmpires);
+  var rawUt = obj.umpireTeas;
+  var umpireTeas = (rawUt !== "" && rawUt !== null && rawUt !== undefined && isFinite(Number(rawUt)))
+    ? clampInt_(rawUt, 0, 2, incUmps ? 2 : 0)
+    : (incUmps ? 2 : 0);
   return {
     fixtureId: String(obj.fixtureId || ""),
     matchdayDate: cleanDate,
@@ -582,7 +598,7 @@ function rowToFixture_(row, displayRow, tz) {
     venueLabel: String(obj.venueLabel || "Skew Bridge"),
     teasMode: String(obj.teasMode || "yes"),
     homePlayers: clampInt_(obj.homePlayers, 0, 30, 12),
-    includeUmpires: toBool_(obj.includeUmpires),
+    includeUmpires: umpireTeas > 0,
     homeVeg: clampInt_(obj.homeVeg, 0, 30, 0),
     homeVegan: clampInt_(obj.homeVegan, 0, 30, 0),
     homeGf: clampInt_(obj.homeGf, 0, 30, 0),
@@ -609,19 +625,23 @@ function rowToFixture_(row, displayRow, tz) {
     locked: toBool_(obj.locked),
     clubEmailSentAt: normalizeStampCell_(obj.clubEmailSentAt, tz),
     updatedAt: cleanUpdated,
-    homeRequestSentAt: normalizeStampCell_(obj.homeRequestSentAt, tz)
+    homeRequestSentAt: normalizeStampCell_(obj.homeRequestSentAt, tz),
+    umpireTeas: umpireTeas,
+    umpireNotes: String(obj.umpireNotes || "")
   };
 }
 
 function ensureFixtureHeaders_(sheet) {
   if (sheet.getLastRow() >= 1 && sheet.getRange) {
-    var colIdx = FIXTURE_HEADERS.length;
-    if (sheet.getMaxColumns && sheet.getMaxColumns() < colIdx) {
-      sheet.insertColumnsAfter(sheet.getMaxColumns(), colIdx - sheet.getMaxColumns());
+    var totalCols = FIXTURE_HEADERS.length;
+    if (sheet.getMaxColumns && sheet.getMaxColumns() < totalCols) {
+      sheet.insertColumnsAfter(sheet.getMaxColumns(), totalCols - sheet.getMaxColumns());
     }
-    var existing = String(sheet.getRange(1, colIdx).getValue() || "").trim();
-    if (!existing) {
-      sheet.getRange(1, colIdx).setValue(FIXTURE_HEADERS[colIdx - 1]);
+    for (var col = 41; col <= totalCols; col++) {
+      var existing = String(sheet.getRange(1, col).getValue() || "").trim();
+      if (!existing) {
+        sheet.getRange(1, col).setValue(FIXTURE_HEADERS[col - 1]);
+      }
     }
   }
 }
@@ -1006,6 +1026,25 @@ function getRemainingEmailQuota_() {
   return -1;
 }
 
+function ensureUmpireToken_() {
+  var settings = getSettings_();
+  var existing = String(settings.UMPIRE_TOKEN || "").trim();
+  if (/^[a-f0-9]{16,64}$/i.test(existing)) {
+    return existing;
+  }
+  var tok = generateToken_();
+  saveSettingsMap_({ UMPIRE_TOKEN: tok });
+  return tok;
+}
+
+function isValidUmpireToken_(token) {
+  var clean = String(token || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}$/.test(clean)) return false;
+  var stored = String(getSettings_().UMPIRE_TOKEN || "").trim().toLowerCase();
+  if (!stored || !/^[a-f0-9]{16,64}$/.test(stored)) return false;
+  return safeEqual_(stored, clean);
+}
+
 function buildAdminPayload_() {
   var base = buildDashboardPayload_();
   var settings = getSettings_();
@@ -1028,6 +1067,7 @@ function buildAdminPayload_() {
   base.captains = allContacts.filter(function (c) { return c.type === "home_captain"; });
   base.triggers = getInstalledTriggersSummary_();
   base.remainingEmailQuota = getRemainingEmailQuota_();
+  base.umpirePortalToken = ensureUmpireToken_();
   return base;
 }
 
@@ -1054,7 +1094,7 @@ function buildRsvpPayload_(match) {
     teasMode: fx.teasMode,
     locked: fx.locked,
     players: isHome ? fx.homePlayers : (fx.awayConfirmed ? fx.awayPlayers : (fx.awayPlayers || 12)),
-    includeUmpires: isHome ? fx.includeUmpires : false,
+    includeUmpires: isHome ? (umpireTeasCount_(fx) > 0) : false,
     diet: {
       veg: isHome ? fx.homeVeg : fx.awayVeg,
       vegan: isHome ? fx.homeVegan : fx.awayVegan,
@@ -1068,6 +1108,8 @@ function buildRsvpPayload_(match) {
     var contacts = readContacts_();
     var exactOpp = fx.isDerby ? "" : getExactOppositionEmail_(fx.awayTeam, contacts);
     var effectiveAwayEmail = fx.isDerby ? "" : (fx.awayEmail || exactOpp || "");
+    out.umpireTeas = umpireTeasCount_(fx);
+    out.umpireNotes = fx.umpireNotes || "";
     out.keyHolder = fx.venue === "tidworth" ? fx.keyHolder : "";
     out.awayEmail = effectiveAwayEmail;
     out.awayEmailPrefilled = Boolean(!fx.isDerby && !fx.awayEmail && exactOpp);
@@ -1146,6 +1188,93 @@ function handleGetTeamPortal_(token) {
   };
 }
 
+/**
+ * Safe Umpire Coordinator portal payload (#umpires=<umpireToken>).
+ * NEVER exposes tokens, captain contact details, club/coordinator emails, or player counts.
+ */
+function handleGetUmpirePortal_(token) {
+  if (!isValidUmpireToken_(token)) {
+    return { ok: false, error: "Umpire link not recognised. Ask your club coordinator for the link." };
+  }
+  var today = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
+  var list = readAllFixtures_()
+    .map(function (e) { return e.fixture; })
+    .filter(function (fx) { return fx.matchdayDate && fx.matchdayDate >= today; });
+  list.sort(function (a, b) {
+    var cmp = a.matchdayDate.localeCompare(b.matchdayDate);
+    if (cmp !== 0) return cmp;
+    return a.time.localeCompare(b.time);
+  });
+  var safe = list.map(function (fx) {
+    var uTeas = umpireTeasCount_(fx);
+    return {
+      fixtureId: fx.fixtureId,
+      matchdayDate: fx.matchdayDate,
+      matchdayLabel: fx.matchdayLabel,
+      time: fx.time,
+      section: fx.section,
+      homeTeam: fx.homeTeam,
+      awayTeam: fx.awayTeam,
+      venue: fx.venue,
+      venueLabel: fx.venueLabel,
+      teasMode: fx.teasMode,
+      umpSource: fx.umpSource === "sc" ? "sc" : "shc",
+      umpires: fx.umpires || "TBC",
+      umpireTeas: uTeas,
+      includeUmpires: uTeas > 0,
+      umpireNotes: fx.umpireNotes || "",
+      locked: fx.locked
+    };
+  });
+  return { ok: true, fixtures: safe };
+}
+
+function handleSaveUmpireUpdates_(body) {
+  if (!isValidUmpireToken_(body.token)) {
+    return { ok: false, error: "Unauthorized umpire link." };
+  }
+  var updates = Array.isArray(body.updates) ? body.updates.slice(0, 30) : [];
+  if (!updates.length) {
+    return { ok: false, error: "No umpire updates provided." };
+  }
+  var byId = {};
+  readAllFixtures_().forEach(function (e) {
+    byId[e.fixture.fixtureId] = e;
+  });
+  var updated = 0;
+  var skippedLocked = 0;
+  updates.forEach(function (item) {
+    if (!item) return;
+    var fid = cleanStr_(item.fixtureId, 120);
+    var entry = byId[fid];
+    if (!entry) return;
+    var fx = entry.fixture;
+    if (fx.locked) {
+      skippedLocked++;
+      return;
+    }
+    fx.umpSource = item.umpSource === "sc" ? "sc" : "shc";
+    var cleanedNames = cleanStr_(item.umpires, 120);
+    fx.umpires = cleanedNames || (fx.umpSource === "sc" ? "SC appointed" : "TBC");
+    var uTeas = clampInt_(item.umpireTeas, 0, 2, 2);
+    fx.umpireTeas = fx.teasMode === "no" ? 0 : uTeas;
+    fx.includeUmpires = fx.umpireTeas > 0;
+    if (item.umpireNotes !== undefined) {
+      fx.umpireNotes = cleanStr_(item.umpireNotes, 200);
+    }
+    updateFixtureRow_(entry.rowIndex, fx);
+    updated++;
+  });
+
+  if (updated === 0 && skippedLocked > 0) {
+    return { ok: false, error: "This matchday is locked." };
+  }
+  logAudit_("umpire_coordinator", "saveUmpireUpdates", updated + " fixture(s) updated");
+  var out = handleGetUmpirePortal_(body.token);
+  out.message = "Saved " + updated + " game" + (updated === 1 ? "" : "s");
+  return out;
+}
+
 /* -------------------------------------------------------------------------- */
 /* HTTP Web App Endpoints (doGet / doPost)                                    */
 /* -------------------------------------------------------------------------- */
@@ -1169,6 +1298,10 @@ function doGet(e) {
 
   if (action === "team") {
     return jsonResponse_(handleGetTeamPortal_(params.token));
+  }
+
+  if (action === "umpires") {
+    return jsonResponse_(handleGetUmpirePortal_(params.token));
   }
 
   return jsonResponse_({ ok: false, error: "Unknown action." });
@@ -1228,6 +1361,10 @@ function doPost(e) {
 
     if (action === "sendOppositionEmail") {
       return jsonResponse_(handleSendOppositionEmail_(body));
+    }
+
+    if (action === "saveUmpireUpdates") {
+      return jsonResponse_(handleSaveUmpireUpdates_(body));
     }
 
     // Admin-only mutations strictly require ADMIN_PIN (Club PIN alone is rejected)
@@ -1313,10 +1450,16 @@ function handleSubmitRsvp_(body) {
   var notes = cleanStr_(d.notes, 300);
 
   if (match.side === "home") {
-    var incUmps = toBool_(body.includeUmpires);
-    var maxSide = players + (incUmps ? 2 : 0);
+    if (body.umpireTeas !== undefined) {
+      fx.umpireTeas = fx.teasMode === "no" ? 0 : clampInt_(body.umpireTeas, 0, 2, 0);
+      fx.includeUmpires = fx.umpireTeas > 0;
+    } else {
+      var incUmps = toBool_(body.includeUmpires);
+      fx.includeUmpires = incUmps;
+      fx.umpireTeas = incUmps ? (fx.umpireTeas > 0 ? fx.umpireTeas : 2) : 0;
+    }
+    var maxSide = players + fx.umpireTeas;
     fx.homePlayers = players;
-    fx.includeUmpires = incUmps;
     fx.homeVeg = Math.min(veg, maxSide);
     fx.homeVegan = Math.min(vegan, maxSide);
     fx.homeGf = Math.min(gf, maxSide);
@@ -1378,7 +1521,15 @@ function handleSaveFixture_(data) {
     }
     if (data.teasMode !== undefined) fx.teasMode = teasMode;
     if (data.homePlayers !== undefined) fx.homePlayers = clampInt_(data.homePlayers, 0, 30, fx.homePlayers);
-    if (data.includeUmpires !== undefined) fx.includeUmpires = toBool_(data.includeUmpires);
+    if (data.umpireTeas !== undefined) {
+      fx.umpireTeas = clampInt_(data.umpireTeas, 0, 2, 2);
+      fx.includeUmpires = fx.umpireTeas > 0;
+    } else if (data.includeUmpires !== undefined) {
+      var inc = toBool_(data.includeUmpires);
+      fx.includeUmpires = inc;
+      fx.umpireTeas = inc ? (fx.umpireTeas > 0 ? fx.umpireTeas : 2) : 0;
+    }
+    if (data.umpireNotes !== undefined) fx.umpireNotes = cleanStr_(data.umpireNotes, 200);
     if (data.homeVeg !== undefined) fx.homeVeg = clampInt_(data.homeVeg, 0, 30, fx.homeVeg);
     if (data.homeVegan !== undefined) fx.homeVegan = clampInt_(data.homeVegan, 0, 30, fx.homeVegan);
     if (data.homeGf !== undefined) fx.homeGf = clampInt_(data.homeGf, 0, 30, fx.homeGf);
@@ -1409,6 +1560,8 @@ function handleSaveFixture_(data) {
     if (!homeTeam || !awayTeam) {
       return { ok: false, error: "Home and away team names are required." };
     }
+    var newIncUmps = data.includeUmpires !== false;
+    var newUmpTeas = data.umpireTeas !== undefined ? clampInt_(data.umpireTeas, 0, 2, 2) : (newIncUmps ? 2 : 0);
     var newFx = {
       fixtureId: "custom-" + generateToken_().slice(0, 12),
       matchdayDate: date,
@@ -1423,7 +1576,7 @@ function handleSaveFixture_(data) {
       venueLabel: venueLabel,
       teasMode: teasMode,
       homePlayers: clampInt_(data.homePlayers, 0, 30, 12),
-      includeUmpires: data.includeUmpires !== false,
+      includeUmpires: newUmpTeas > 0,
       homeVeg: clampInt_(data.homeVeg, 0, 30, 0),
       homeVegan: clampInt_(data.homeVegan, 0, 30, 0),
       homeGf: clampInt_(data.homeGf, 0, 30, 0),
@@ -1445,7 +1598,10 @@ function handleSaveFixture_(data) {
       awayToken: generateToken_(),
       locked: false,
       clubEmailSentAt: "",
-      updatedAt: formatIsoNow_()
+      updatedAt: formatIsoNow_(),
+      homeRequestSentAt: "",
+      umpireTeas: newUmpTeas,
+      umpireNotes: cleanStr_(data.umpireNotes, 200)
     };
     appendFixtureRow_(sheet, newFx);
     logAudit_("coordinator", "createFixture", "Added " + newFx.homeTeam + " v " + newFx.awayTeam + " on " + date);
@@ -2028,7 +2184,9 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
         locked: false,
         clubEmailSentAt: "",
         updatedAt: formatIsoNow_(),
-        homeRequestSentAt: ""
+        homeRequestSentAt: "",
+        umpireTeas: 2,
+        umpireNotes: ""
       };
       appendFixtureRow_(sheet, newFx);
       added++;
@@ -2584,12 +2742,13 @@ function buildClubTeasEmailHtml_(label, fixtures) {
     }
     var typeColor = fx.teasMode === "picnic" ? "#8a5e00" : (fx.teasMode === "no" ? "#6e6265" : "#047857");
     var typeLabel = fx.teasMode === "picnic" ? "PICNIC" : fx.teasMode.toUpperCase();
+    var uCount = umpireTeasCount_(fx);
     return '' +
       '<tr>' +
         '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;font-weight:700;">' + escapeHtml_(fx.time) + '</td>' +
         '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + escapeHtml_(fx.homeTeam + ' v ' + fx.awayTeam) + '</td>' +
         '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;font-size:11px;font-weight:700;color:' + typeColor + ';">' + typeLabel + '</td>' +
-        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + h + (fx.includeUmpires ? ' (+2u)' : '') + '</td>' +
+        '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + h + (uCount ? ' (+' + uCount + 'u)' : '') + '</td>' +
         '<td style="padding:8px 8px 8px 0;border-bottom:1px solid #eae4e1;">' + a + '</td>' +
         '<td style="padding:8px 0;border-bottom:1px solid #eae4e1;"><strong>' + tot + '</strong> <span style="font-size:12px;color:#6e6265;">(' + escapeHtml_(dietShortText_(d)) + ')</span></td>' +
       '</tr>';
@@ -2806,7 +2965,9 @@ function buildTestEmailSpec_(testType, fixtureId, matchdayDate, testEmail) {
       locked: false,
       clubEmailSentAt: "",
       updatedAt: formatIsoNow_(),
-      homeRequestSentAt: ""
+      homeRequestSentAt: "",
+      umpireTeas: 2,
+      umpireNotes: ""
     };
   }
 

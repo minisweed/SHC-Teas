@@ -612,6 +612,43 @@
     <p class="text-center fs-xs t-mute" style="margin-top:16px;">Salisbury Hockey Club &middot; Matchday Teas</p>
   </div>
 
+  <!-- UMPIRE COORDINATOR PORTAL (#umpires=<umpireToken>) -->
+  <div id="viewUmpirePortal" class="hidden shell stack-md" style="max-width:760px;">
+    <div class="card">
+      <div class="hero hero-center stack-sm" style="align-items:center;">
+        <div class="crest-box crest-box-lg">
+          <img src="./shc-logo.png" alt="Salisbury Hockey Club crest">
+        </div>
+        <span class="hero-pill">Umpire Coordinator</span>
+        <h1 class="fs-xl fw-800 tight t-white">Matchday Umpires &amp; Teas</h1>
+        <p class="fs-xs fw-600 t-white-soft">Salisbury Hockey Club &middot; No login needed</p>
+      </div>
+    </div>
+
+    <div id="umpLoadingCard" class="card-flat text-center fs-sm t-mute">Loading upcoming home games&hellip;</div>
+    <div id="umpErrorCard" class="hidden danger-box"></div>
+
+    <div id="umpMainArea" class="hidden stack-md">
+      <div class="card-flat">
+        <div class="row-between" style="gap:12px;flex-wrap:wrap;">
+          <div class="row">
+            <label for="umpDateSelect" class="label" style="margin:0;">Matchday</label>
+            <select id="umpDateSelect" class="input input-inline"></select>
+          </div>
+          <div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;">
+            <span id="umpSummaryStats" class="fs-xs fw-700 t-ink2"></span>
+            <button id="umpSaveAllTopBtn" type="button" class="btn-claret hidden" style="padding:7px 14px;font-size:12.5px;">Save All Changes</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="umpFixtureList" class="stack-sm"></div>
+
+      <button id="umpSaveAllBotBtn" type="button" class="btn-claret w-full hidden">Save All Changes</button>
+      <p class="text-center fs-xs t-mute" style="margin:0;">Bookmark this page &mdash; it automatically shows upcoming SHC home fixtures. Changes update matchday tea totals and Thursday&rsquo;s club catering email immediately.</p>
+    </div>
+  </div>
+
   <!-- COORDINATOR PIN GATE -->
   <div id="viewPinGate" class="hidden shell-narrow">
     <div class="card">
@@ -963,6 +1000,19 @@
         </div>
 
         <div class="card card-pad stack-md">
+          <div>
+            <h2 class="fs-xl fw-800 tight t-ink">Umpire Coordinator Portal</h2>
+            <p class="fs-sm t-ink2" style="margin-top:4px;">One permanent zero-login link for your umpire coordinator &mdash; shows only the upcoming games so they can pop in umpire names and whether umpires need food (0, 1, or 2).</p>
+          </div>
+          <div class="row" style="flex-wrap:wrap;">
+            <button id="copyUmpirePortalBtn" type="button" class="btn-claret">Copy Umpire Link</button>
+            <button id="copyUmpireWaBtn" type="button" class="btn-soft">Copy WhatsApp Message</button>
+            <button id="openUmpirePortalBtn" type="button" class="btn-soft">Open Portal &#8599;</button>
+          </div>
+          <p class="fs-xs t-mute" style="margin:0;">This link is private to Admin &mdash; Club PIN users and public team links cannot see it. It updates matchday tea totals and Thursday&rsquo;s club email automatically.</p>
+        </div>
+
+        <div class="card card-pad stack-md">
           <div class="row-between" style="align-items:flex-start;gap:12px;">
             <div>
               <h2 class="fs-xl fw-800 tight t-ink">Test Lab &mdash; Preview &amp; Test Every Email</h2>
@@ -997,6 +1047,7 @@
               <button id="testOpenHomeBtn" type="button" class="btn-soft">Open Home RSVP &#8599;</button>
               <button id="testOpenAwayBtn" type="button" class="btn-soft">Open Away RSVP &#8599;</button>
               <button id="testOpenTeamHubBtn" type="button" class="btn-soft">Open Team Hub &#8599;</button>
+              <button id="testOpenUmpPortalBtn" type="button" class="btn-soft">Open Umpire Portal &#8599;</button>
               <button id="testCopySquadWaBtn" type="button" class="btn-soft">Copy Squad WhatsApp Check</button>
             </div>
           </div>
@@ -1089,7 +1140,7 @@
                 <button type="button" id="mHomeInc" class="btn-circle">+</button>
               </div>
               <label class="row fs-xs t-ink2" style="cursor:pointer;">
-                <input id="mIncUmps" type="checkbox"> <span>+2 Umpires</span>
+                <input id="mIncUmps" type="checkbox"> <span id="mIncUmpsLabel">+2 Umpires</span>
               </label>
             </div>
             <div class="soft-box stack-xs">
@@ -1193,6 +1244,18 @@
           <div class="stack-xs">
             <label for="mUmpNames" class="label">Umpire Names</label>
             <input id="mUmpNames" type="text" class="input" placeholder="e.g. Club Umpire 1, Club Umpire 2">
+          </div>
+          <div class="stack-xs">
+            <span class="label">Umpire Teas / Food</span>
+            <div class="seg-wrap w-full" style="display:grid;grid-template-columns:repeat(3,1fr);">
+              <button id="mUmpFood0" type="button" class="seg-btn">No food (0)</button>
+              <button id="mUmpFood1" type="button" class="seg-btn">1 Umpire</button>
+              <button id="mUmpFood2" type="button" class="seg-btn">Both (2)</button>
+            </div>
+          </div>
+          <div id="mUmpNotesWrap" class="stack-xs">
+            <label for="mUmpNotes" class="label">Umpire Dietary / Allergies (Optional)</label>
+            <input id="mUmpNotes" type="text" class="input" placeholder="e.g. 1 Vegetarian, 1 GF">
           </div>
           <button id="mSaveUmpsBtn" type="button" class="btn-claret w-full">Save Umpires</button>
         </div>
@@ -1433,7 +1496,8 @@
           btn.addEventListener("click", function () {
             var n = Number(btn.getAttribute("data-" + prefix + "-qnum"));
             draft.players = n;
-            var maxTot = n + (isHome && draft.includeUmpires ? 2 : 0);
+            var uCnt = isHome ? (draft.umpireTeas !== undefined ? Number(draft.umpireTeas) : (draft.includeUmpires ? 2 : 0)) : 0;
+            var maxTot = n + uCnt;
             ["veg", "vegan", "gf", "df"].forEach(function (k) {
               if ((draft.diet[k] || 0) > maxTot) draft.diet[k] = maxTot;
             });
@@ -1443,7 +1507,10 @@
         document.querySelectorAll("[data-" + prefix + "-qzero]").forEach(function (btn) {
           btn.addEventListener("click", function () {
             draft.players = 0;
-            if (isHome) draft.includeUmpires = false;
+            if (isHome) {
+              draft.includeUmpires = false;
+              draft.umpireTeas = 0;
+            }
             draft.diet.veg = 0;
             draft.diet.vegan = 0;
             draft.diet.gf = 0;
@@ -1603,6 +1670,8 @@
         testPreview: null,
         testPreviewTab: "html",
         teamPortal: null,
+        umpirePortalToken: "",
+        umpirePortal: null,
         adminSettings: null,
         captains: [],
         fixtures: [],
@@ -1757,16 +1826,28 @@
         return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
       }
 
-      function homeTotal(fx) { return fx.teasMode === "no" ? 0 : (Number(fx.homePlayers) || 0) + (fx.includeUmpires ? 2 : 0); }
+      function umpireTeasCount(fx) {
+        if (fx.teasMode === "no") return 0;
+        if (fx.umpireTeas !== undefined && fx.umpireTeas !== "" && fx.umpireTeas !== null && isFinite(Number(fx.umpireTeas))) {
+          var n = Math.round(Number(fx.umpireTeas));
+          return Math.max(0, Math.min(2, n));
+        }
+        return fx.includeUmpires ? 2 : 0;
+      }
+      function homeTotal(fx) { return fx.teasMode === "no" ? 0 : (Number(fx.homePlayers) || 0) + umpireTeasCount(fx); }
       function awayTotal(fx) { return fx.teasMode === "no" ? 0 : (Number(fx.awayPlayers) || 0); }
       function combinedDiet(fx) {
-        var notes = [fx.homeNotes, fx.awayNotes].map(function (s) { return String(s || "").trim(); }).filter(Boolean).join("; ");
+        var parts = [fx.homeNotes, fx.awayNotes].map(function (s) { return String(s || "").trim(); }).filter(Boolean);
+        var umpNote = String(fx.umpireNotes || "").trim();
+        if (umpireTeasCount(fx) > 0 && umpNote) {
+          parts.push("Umpires: " + umpNote);
+        }
         return {
           veg: (Number(fx.homeVeg) || 0) + (Number(fx.awayVeg) || 0),
           vegan: (Number(fx.homeVegan) || 0) + (Number(fx.awayVegan) || 0),
           gf: (Number(fx.homeGf) || 0) + (Number(fx.awayGf) || 0),
           df: (Number(fx.homeDf) || 0) + (Number(fx.awayDf) || 0),
-          notes: notes
+          notes: parts.join("; ")
         };
       }
       function dietShort(d) {
@@ -1863,6 +1944,7 @@
           if (res.captains) state.captains = res.captains;
           if (res.triggers !== undefined) state.adminTriggers = res.triggers;
           if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
+          if (res.umpirePortalToken !== undefined) state.umpirePortalToken = String(res.umpirePortalToken || "");
         }
         ensureSelectedDate();
         renderAll();
@@ -1940,6 +2022,7 @@
       function showView(mode) {
         state.mode = mode;
         document.getElementById("viewRsvpPublic").classList.toggle("hidden", mode !== "rsvp");
+        document.getElementById("viewUmpirePortal").classList.toggle("hidden", mode !== "umpires");
         document.getElementById("viewPinGate").classList.toggle("hidden", mode !== "pin");
         document.getElementById("viewApp").classList.toggle("hidden", mode !== "app");
       }
@@ -1957,9 +2040,11 @@
 
       /* ---------- Public RSVP View (#rsvp=<token> & #team=<teamToken>) ---------- */
       function setPublicDraftFromRsvp(rsvp) {
+        var uTeas = umpireTeasCount(rsvp);
         state.pubDraft = {
           players: rsvp.players,
-          includeUmpires: !!rsvp.includeUmpires,
+          includeUmpires: uTeas > 0,
+          umpireTeas: uTeas,
           diet: Object.assign({ veg: 0, vegan: 0, gf: 0, df: 0, notes: "" }, rsvp.diet || {}),
           keyHolder: rsvp.keyHolder || ""
         };
@@ -2159,7 +2244,8 @@
             '</details>';
         }
 
-        var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        var uCount = isHome ? (d.umpireTeas !== undefined ? Number(d.umpireTeas) : (d.includeUmpires ? 2 : 0)) : 0;
+        var tot = d.players + uCount;
         var submitLabel = tot === 0 ? "Confirm Not Staying (0 Teas)" : ("Confirm " + tot + " Teas");
         body.innerHTML =
           switcherHtml +
@@ -2174,9 +2260,9 @@
               '<span id="pubCount" class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
               '<button id="pubInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
             '</div>' +
-            renderQuickCountHtml(d.players, d.includeUmpires, isHome, "pub") +
+            renderQuickCountHtml(d.players, uCount > 0, isHome, "pub") +
             (isHome
-              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="pubUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
+              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="pubUmps" type="checkbox" ' + (uCount > 0 ? 'checked' : '') + '> <span>Include +' + (uCount === 1 ? '1 Umpire tea' : '2 Umpire teas') + '</span></label>'
               : '') +
           '</div>' +
           '<div class="stack-xs">' +
@@ -2212,7 +2298,16 @@
           waBtn.addEventListener("click", function () { copyText(buildSquadCheckWa(r, isHome), "Squad WhatsApp message"); });
         }
         if (isHome) {
-          document.getElementById("pubUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderPublicRsvp(); });
+          document.getElementById("pubUmps").addEventListener("change", function (e) {
+            if (e.target.checked) {
+              d.umpireTeas = d.umpireTeas > 0 ? d.umpireTeas : 2;
+              d.includeUmpires = true;
+            } else {
+              d.umpireTeas = 0;
+              d.includeUmpires = false;
+            }
+            renderPublicRsvp();
+          });
           var keysEl = document.getElementById("pubKeys");
           if (keysEl) keysEl.addEventListener("input", function (e) { d.keyHolder = e.target.value; });
           document.querySelectorAll("[data-pub-sc]").forEach(function (btn) {
@@ -2252,7 +2347,8 @@
             action: "submitRsvp",
             token: r.token,
             players: d.players,
-            includeUmpires: d.includeUmpires,
+            includeUmpires: isHome ? (d.umpireTeas > 0) : false,
+            umpireTeas: isHome ? d.umpireTeas : 0,
             diet: d.diet,
             keyHolder: d.keyHolder
           }).then(function (res) {
@@ -2270,6 +2366,304 @@
             renderPublicRsvp();
           }).catch(function () { toast("Network error"); btn.disabled = false; renderPublicRsvp(); });
         });
+      }
+
+      /* ---------- Umpire Coordinator Portal (#umpires=<umpireToken>) ---------- */
+      function isNamedUmpires(raw) {
+        var s = String(raw || "").trim();
+        return Boolean(s && !/^(?:tbc|sc appointed)$/i.test(s));
+      }
+
+      function buildUmpireDrafts(fixtures) {
+        var drafts = {};
+        fixtures.forEach(function (fx) {
+          var uTeas = umpireTeasCount(fx);
+          drafts[fx.fixtureId] = {
+            umpSource: fx.umpSource === "sc" ? "sc" : "shc",
+            umpires: isNamedUmpires(fx.umpires) ? String(fx.umpires).trim() : "",
+            umpireTeas: uTeas,
+            umpireNotes: String(fx.umpireNotes || "").trim(),
+            dirty: false
+          };
+        });
+        return drafts;
+      }
+
+      function loadUmpirePortal(token) {
+        state.umpirePortal = { token: token, fixtures: [], selectedDate: "", drafts: {} };
+        showView("umpires");
+        document.getElementById("umpLoadingCard").classList.remove("hidden");
+        document.getElementById("umpErrorCard").classList.add("hidden");
+        document.getElementById("umpMainArea").classList.add("hidden");
+        if (!API_URL) {
+          document.getElementById("umpLoadingCard").classList.add("hidden");
+          var errEl = document.getElementById("umpErrorCard");
+          errEl.textContent = "This teas site has not been connected to its spreadsheet yet.";
+          errEl.classList.remove("hidden");
+          return;
+        }
+        apiGet({ action: "umpires", token: token })
+          .then(function (res) {
+            document.getElementById("umpLoadingCard").classList.add("hidden");
+            if (!res.ok) {
+              var errBox = document.getElementById("umpErrorCard");
+              errBox.textContent = res.error || "Umpire link not recognised.";
+              errBox.classList.remove("hidden");
+              return;
+            }
+            var fxs = Array.isArray(res.fixtures) ? res.fixtures.map(normalizeFixture) : [];
+            state.umpirePortal.fixtures = fxs;
+            state.umpirePortal.drafts = buildUmpireDrafts(fxs);
+            var dates = [];
+            var seen = {};
+            fxs.forEach(function (f) {
+              if (f.matchdayDate && !seen[f.matchdayDate]) {
+                seen[f.matchdayDate] = true;
+                dates.push(f.matchdayDate);
+              }
+            });
+            dates.sort();
+            state.umpirePortal.selectedDate = dates.length ? dates[0] : "";
+            document.getElementById("umpMainArea").classList.remove("hidden");
+            renderUmpirePortal();
+          })
+          .catch(function () {
+            document.getElementById("umpLoadingCard").classList.add("hidden");
+            var errBox = document.getElementById("umpErrorCard");
+            errBox.textContent = "Could not load upcoming games right now. Please refresh and try again.";
+            errBox.classList.remove("hidden");
+          });
+      }
+
+      function syncUmpirePortalHeader() {
+        var up = state.umpirePortal;
+        if (!up) return;
+        var dayFxs = up.fixtures.filter(function (f) { return f.matchdayDate === up.selectedDate; });
+        var namedCount = 0;
+        var foodTot = 0;
+        var dirtyCount = 0;
+        dayFxs.forEach(function (fx) {
+          var d = up.drafts[fx.fixtureId];
+          if (!d) return;
+          if (String(d.umpires || "").trim()) namedCount++;
+          if (fx.teasMode !== "no") foodTot += Number(d.umpireTeas || 0);
+          if (d.dirty && !fx.locked) dirtyCount++;
+        });
+        document.getElementById("umpSummaryStats").textContent =
+          dayFxs.length ? (namedCount + " of " + dayFxs.length + " named · " + foodTot + " umpire teas") : "No fixtures";
+        var topBtn = document.getElementById("umpSaveAllTopBtn");
+        var botBtn = document.getElementById("umpSaveAllBotBtn");
+        var label = dirtyCount > 0 ? ("Save All Changes (" + dirtyCount + ")") : "Save All Changes";
+        topBtn.textContent = label;
+        botBtn.textContent = label;
+        topBtn.classList.toggle("hidden", dirtyCount === 0);
+        botBtn.classList.toggle("hidden", dirtyCount === 0);
+      }
+
+      function renderUmpirePortal() {
+        var up = state.umpirePortal;
+        if (!up) return;
+        var dates = [];
+        var seen = {};
+        up.fixtures.forEach(function (f) {
+          if (f.matchdayDate && !seen[f.matchdayDate]) {
+            seen[f.matchdayDate] = true;
+            dates.push(f.matchdayDate);
+          }
+        });
+        dates.sort();
+        var sel = document.getElementById("umpDateSelect");
+        if (!dates.length) {
+          sel.innerHTML = '<option value="">No upcoming home games</option>';
+          document.getElementById("umpFixtureList").innerHTML =
+            '<div class="card-flat text-center fs-sm t-mute">No upcoming SHC home fixtures scheduled yet. Bookmark this link and check back later.</div>';
+          syncUmpirePortalHeader();
+          return;
+        }
+        if (dates.indexOf(up.selectedDate) === -1) up.selectedDate = dates[0];
+        sel.innerHTML = dates.map(function (dt) {
+          return '<option value="' + esc(dt) + '" ' + (dt === up.selectedDate ? "selected" : "") + '>' + esc(formatShortDate(dt)) + '</option>';
+        }).join("");
+
+        var dayFxs = up.fixtures
+          .filter(function (f) { return f.matchdayDate === up.selectedDate; })
+          .sort(function (a, b) { return a.time.localeCompare(b.time); });
+
+        document.getElementById("umpFixtureList").innerHTML = dayFxs.map(function (fx) {
+          var d = up.drafts[fx.fixtureId];
+          var secPill = fx.section === "women"
+            ? '<span class="pill pill-ladies">Ladies</span>'
+            : '<span class="pill pill-mens">Men\u2019s</span>';
+          var venueTxt = fx.venue === "tidworth"
+            ? '<span class="t-gold fw-600">Tidworth &middot; Picnic</span>'
+            : '<span class="t-mute">' + esc(fx.venueLabel) + '</span>';
+
+          var stClass = "pill-pending", stDot = "dot-amber", stLabel = "Needs names";
+          if (fx.locked) { stClass = "pill-locked"; stDot = "dot-gold"; stLabel = "Locked"; }
+          else if (d.dirty) { stClass = "pill-sent"; stDot = "dot-claret"; stLabel = "Unsaved"; }
+          else if (String(d.umpires || "").trim()) { stClass = "pill-ready"; stDot = "dot-green"; stLabel = "Saved \u2713"; }
+
+          var disabledAttr = fx.locked ? "disabled" : "";
+          var foodHtml = fx.teasMode === "no"
+            ? '<div class="fs-xs t-mute">No teas arranged for this match.</div>'
+            : '<div class="seg-wrap w-full" style="display:grid;grid-template-columns:repeat(3,1fr);">' +
+                '<button type="button" data-ump-food="0" data-fid="' + esc(fx.fixtureId) + '" class="seg-btn ' + (d.umpireTeas === 0 ? "active" : "") + '" ' + disabledAttr + '>No food (0)</button>' +
+                '<button type="button" data-ump-food="1" data-fid="' + esc(fx.fixtureId) + '" class="seg-btn ' + (d.umpireTeas === 1 ? "active" : "") + '" ' + disabledAttr + '>1 Umpire</button>' +
+                '<button type="button" data-ump-food="2" data-fid="' + esc(fx.fixtureId) + '" class="seg-btn ' + (d.umpireTeas === 2 ? "active" : "") + '" ' + disabledAttr + '>Both (2)</button>' +
+              '</div>';
+
+          var showNotes = fx.teasMode !== "no" && d.umpireTeas > 0;
+          var saveBtnCls = (!fx.locked && d.dirty) ? "btn-claret" : "btn-soft";
+
+          return '<div class="card-flat stack-sm" data-ump-card="' + esc(fx.fixtureId) + '">' +
+            '<div class="row-between" style="align-items:flex-start;gap:10px;flex-wrap:wrap;">' +
+              '<div class="row" style="gap:10px;flex-wrap:wrap;align-items:center;">' +
+                '<span class="fs-sm fw-800 t-claret tabular">' + esc(fx.time) + '</span>' +
+                '<span class="fs-md fw-700 t-ink">' + esc(fx.homeTeam) + ' <span class="t-mute fw-600">v</span> ' + esc(fx.awayTeam) + '</span>' +
+                secPill +
+                venueTxt +
+              '</div>' +
+              '<span class="pill ' + stClass + '" data-ump-pill="' + esc(fx.fixtureId) + '"><span class="dot ' + stDot + '"></span>' + stLabel + '</span>' +
+            '</div>' +
+            '<div class="grid-2" style="gap:10px;align-items:end;">' +
+              '<div class="stack-xs">' +
+                '<label class="label">Umpire Names</label>' +
+                '<input type="text" class="input fs-sm" data-ump-names="' + esc(fx.fixtureId) + '" placeholder="' + esc(d.umpSource === "sc" ? "e.g. SC appointed / names" : "e.g. Umpire 1, Umpire 2") + '" value="' + esc(d.umpires) + '" ' + disabledAttr + '>' +
+              '</div>' +
+              '<div class="stack-xs">' +
+                '<span class="label">Appointed By</span>' +
+                '<div class="seg-wrap w-full" style="display:grid;grid-template-columns:1fr 1fr;">' +
+                  '<button type="button" data-ump-src="shc" data-fid="' + esc(fx.fixtureId) + '" class="seg-btn ' + (d.umpSource === "shc" ? "active" : "") + '" ' + disabledAttr + '>SHC</button>' +
+                  '<button type="button" data-ump-src="sc" data-fid="' + esc(fx.fixtureId) + '" class="seg-btn ' + (d.umpSource === "sc" ? "active" : "") + '" ' + disabledAttr + '>SC Neutral</button>' +
+                '</div>' +
+              '</div>' +
+            '</div>' +
+            '<div class="grid-2" style="gap:10px;align-items:end;">' +
+              '<div class="stack-xs">' +
+                '<span class="label">Do Umpires Need Food?</span>' +
+                foodHtml +
+              '</div>' +
+              (showNotes
+                ? '<div class="stack-xs">' +
+                    '<label class="label">Umpire Dietary / Allergies (Optional)</label>' +
+                    '<input type="text" class="input fs-sm" data-ump-notes="' + esc(fx.fixtureId) + '" placeholder="e.g. 1 Vegetarian, 1 GF" value="' + esc(d.umpireNotes) + '" ' + disabledAttr + '>' +
+                  '</div>'
+                : '<div></div>') +
+            '</div>' +
+            (fx.locked
+              ? '<div class="fs-xs t-mute">This matchday is locked after Thursday&rsquo;s club order. Contact the coordinator for late changes.</div>'
+              : '<div class="row" style="justify-content:flex-end;">' +
+                  '<button type="button" data-ump-save="' + esc(fx.fixtureId) + '" class="' + saveBtnCls + '" style="padding:7px 16px;font-size:12.5px;">Save</button>' +
+                '</div>') +
+          '</div>';
+        }).join("");
+
+        syncUmpirePortalHeader();
+
+        document.querySelectorAll("[data-ump-src]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var fid = btn.getAttribute("data-fid");
+            var d = up.drafts[fid];
+            if (!d) return;
+            d.umpSource = btn.getAttribute("data-ump-src");
+            d.dirty = true;
+            renderUmpirePortal();
+          });
+        });
+        document.querySelectorAll("[data-ump-food]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var fid = btn.getAttribute("data-fid");
+            var d = up.drafts[fid];
+            if (!d) return;
+            d.umpireTeas = Number(btn.getAttribute("data-ump-food"));
+            d.dirty = true;
+            renderUmpirePortal();
+          });
+        });
+        document.querySelectorAll("[data-ump-names]").forEach(function (inp) {
+          inp.addEventListener("input", function (e) {
+            var fid = inp.getAttribute("data-ump-names");
+            var d = up.drafts[fid];
+            if (!d) return;
+            d.umpires = e.target.value;
+            d.dirty = true;
+            var pill = document.querySelector('[data-ump-pill="' + fid + '"]');
+            if (pill) {
+              pill.className = "pill pill-sent";
+              pill.innerHTML = '<span class="dot dot-claret"></span>Unsaved';
+            }
+            var sb = document.querySelector('[data-ump-save="' + fid + '"]');
+            if (sb) sb.className = "btn-claret";
+            syncUmpirePortalHeader();
+          });
+        });
+        document.querySelectorAll("[data-ump-notes]").forEach(function (inp) {
+          inp.addEventListener("input", function (e) {
+            var fid = inp.getAttribute("data-ump-notes");
+            var d = up.drafts[fid];
+            if (!d) return;
+            d.umpireNotes = e.target.value;
+            d.dirty = true;
+            var pill = document.querySelector('[data-ump-pill="' + fid + '"]');
+            if (pill) {
+              pill.className = "pill pill-sent";
+              pill.innerHTML = '<span class="dot dot-claret"></span>Unsaved';
+            }
+            var sb = document.querySelector('[data-ump-save="' + fid + '"]');
+            if (sb) sb.className = "btn-claret";
+            syncUmpirePortalHeader();
+          });
+        });
+        document.querySelectorAll("[data-ump-save]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            saveUmpireUpdates([btn.getAttribute("data-ump-save")], btn);
+          });
+        });
+      }
+
+      function saveUmpireUpdates(fixtureIds, triggerBtn) {
+        var up = state.umpirePortal;
+        if (!up || !fixtureIds.length) return;
+        var updates = fixtureIds.map(function (fid) {
+          var d = up.drafts[fid];
+          if (!d) return null;
+          return {
+            fixtureId: fid,
+            umpSource: d.umpSource,
+            umpires: String(d.umpires || "").trim(),
+            umpireTeas: Number(d.umpireTeas || 0),
+            umpireNotes: String(d.umpireNotes || "").trim()
+          };
+        }).filter(Boolean);
+        if (!updates.length) return;
+        var prevLabel = triggerBtn ? triggerBtn.textContent : "";
+        if (triggerBtn) { triggerBtn.disabled = true; triggerBtn.textContent = "Saving…"; }
+        apiPost({
+          action: "saveUmpireUpdates",
+          token: up.token,
+          updates: updates
+        })
+          .then(function (res) {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = prevLabel; }
+            if (!res.ok) { toast(res.error || "Could not save updates"); return; }
+            var fresh = Array.isArray(res.fixtures) ? res.fixtures.map(normalizeFixture) : [];
+            var savedSet = {};
+            fixtureIds.forEach(function (id) { savedSet[id] = true; });
+            var freshDrafts = buildUmpireDrafts(fresh);
+            Object.keys(up.drafts).forEach(function (fid) {
+              if (!savedSet[fid] && up.drafts[fid] && up.drafts[fid].dirty) {
+                freshDrafts[fid] = up.drafts[fid];
+              }
+            });
+            up.fixtures = fresh;
+            up.drafts = freshDrafts;
+            renderUmpirePortal();
+            toast(res.message || "Saved!");
+          })
+          .catch(function () {
+            if (triggerBtn) { triggerBtn.disabled = false; triggerBtn.textContent = prevLabel; }
+            toast("Network error while saving");
+          });
       }
 
       /* ---------- Render Coordinator Tabs ---------- */
@@ -2343,7 +2737,11 @@
               '</div>' +
               '<div class="fs-xs row" style="gap:6px;">' +
                 venueTxt + '<span class="t-dim">&middot;</span>' +
-                '<span class="t-mute">' + (fx.umpSource === "sc" ? "SC Appointed" : "SHC Umpires") + '</span>' +
+                '<span class="t-mute">' +
+                  (fx.umpSource === "sc" ? "SC Appointed" : "SHC Umpires") +
+                  (isNamedUmpires(fx.umpires) ? (": " + esc(fx.umpires)) : "") +
+                  (fx.teasMode !== "no" ? (" &middot; " + (umpireTeasCount(fx) === 0 ? "No ump food" : (umpireTeasCount(fx) + "u"))) : "") +
+                '</span>' +
               '</div>' +
             '</div>' +
             '<div class="fx-counts">' +
@@ -2431,11 +2829,12 @@
         document.getElementById("clubEmailBody").innerHTML = fxs.map(function (fx) {
           var h = homeTotal(fx), a = awayTotal(fx), tot = h + a;
           var typeCls = fx.teasMode === "picnic" ? "t-gold" : (fx.teasMode === "no" ? "t-mute" : "t-green");
+          var uCount = umpireTeasCount(fx);
           return '<tr>' +
             '<td class="fw-700">' + esc(fx.time) + '</td>' +
             '<td class="fw-600">' + esc(fx.homeTeam + " v " + fx.awayTeam) + '</td>' +
             '<td class="fs-xs fw-700 ' + typeCls + '">' + (fx.teasMode === "picnic" ? "PICNIC" : fx.teasMode.toUpperCase()) + '</td>' +
-            '<td>' + h + (fx.includeUmpires ? ' <span class="fs-xs t-mute">(+2u)</span>' : '') + '</td>' +
+            '<td>' + h + (uCount ? ' <span class="fs-xs t-mute">(+' + uCount + 'u)</span>' : '') + '</td>' +
             '<td>' + a + '</td>' +
             '<td><strong>' + tot + '</strong> <span class="fs-xs t-mute">(' + esc(dietShort(combinedDiet(fx))) + ')</span></td>' +
           '</tr>';
@@ -2447,9 +2846,10 @@
         if (!fxs.length) { state.capDraft = null; return; }
         var fx = fxs.find(function (f) { return f.fixtureId === state.capFixtureId; }) || fxs[0];
         state.capFixtureId = fx.fixtureId;
+        var uTeas = umpireTeasCount(fx);
         state.capDraft = state.capMode === "home"
-          ? { players: fx.homePlayers, includeUmpires: fx.includeUmpires, diet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes } }
-          : { players: fx.awayConfirmed ? fx.awayPlayers : (fx.awayPlayers || 12), includeUmpires: false, diet: { veg: fx.awayVeg, vegan: fx.awayVegan, gf: fx.awayGf, df: fx.awayDf, notes: fx.awayNotes } };
+          ? { players: fx.homePlayers, includeUmpires: uTeas > 0, umpireTeas: uTeas, diet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes } }
+          : { players: fx.awayConfirmed ? fx.awayPlayers : (fx.awayPlayers || 12), includeUmpires: false, umpireTeas: 0, diet: { veg: fx.awayVeg, vegan: fx.awayVegan, gf: fx.awayGf, df: fx.awayDf, notes: fx.awayNotes } };
       }
 
       function renderCaptainSim() {
@@ -2474,7 +2874,8 @@
         document.getElementById("capHeroTitle").textContent = fx.homeTeam + " v " + fx.awayTeam;
         document.getElementById("capHeroMeta").textContent = formatShortDate(fx.matchdayDate) + " · " + fx.time + " · " + fx.venueLabel;
 
-        var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        var uCount = isHome ? (d.umpireTeas !== undefined ? Number(d.umpireTeas) : (d.includeUmpires ? 2 : 0)) : 0;
+        var tot = d.players + uCount;
         var submitLabel = tot === 0 ? "Confirm Not Staying (0 Teas)" : ("Confirm " + tot + " Teas");
         document.getElementById("capSimBody").innerHTML =
           (fx.venue === "tidworth"
@@ -2487,9 +2888,9 @@
               '<span class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
               '<button id="simInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
             '</div>' +
-            renderQuickCountHtml(d.players, d.includeUmpires, isHome, "sim") +
+            renderQuickCountHtml(d.players, uCount > 0, isHome, "sim") +
             (isHome
-              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="simUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
+              ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="simUmps" type="checkbox" ' + (uCount > 0 ? 'checked' : '') + '> <span>Include +' + (uCount === 1 ? '1 Umpire tea' : '2 Umpire teas') + '</span></label>'
               : '') +
           '</div>' +
           '<div class="stack-xs">' +
@@ -2510,13 +2911,22 @@
         bindQuickCountButtons(d, isHome, "sim", renderCaptainSim);
         document.getElementById("simDec").addEventListener("click", function () { d.players = Math.max(0, d.players - 1); renderCaptainSim(); });
         document.getElementById("simInc").addEventListener("click", function () { d.players = Math.min(30, d.players + 1); renderCaptainSim(); });
-        if (isHome) document.getElementById("simUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderCaptainSim(); });
+        if (isHome) document.getElementById("simUmps").addEventListener("change", function (e) {
+          if (e.target.checked) {
+            d.umpireTeas = d.umpireTeas > 0 ? d.umpireTeas : 2;
+            d.includeUmpires = true;
+          } else {
+            d.umpireTeas = 0;
+            d.includeUmpires = false;
+          }
+          renderCaptainSim();
+        });
         var simWaBtn = document.getElementById("simCopySquadWa");
         if (simWaBtn) simWaBtn.addEventListener("click", function () { copyText(buildSquadCheckWa(fx, isHome), "Squad WhatsApp message"); });
         document.getElementById("simNotes").addEventListener("input", function (e) { d.diet.notes = e.target.value; });
         document.getElementById("simConfirm").addEventListener("click", function () {
           var patch = isHome
-            ? { fixtureId: fx.fixtureId, homePlayers: d.players, includeUmpires: d.includeUmpires, homeVeg: d.diet.veg, homeVegan: d.diet.vegan, homeGf: d.diet.gf, homeDf: d.diet.df, homeNotes: d.diet.notes, homeConfirmed: true }
+            ? { fixtureId: fx.fixtureId, homePlayers: d.players, includeUmpires: d.umpireTeas > 0, umpireTeas: d.umpireTeas, homeVeg: d.diet.veg, homeVegan: d.diet.vegan, homeGf: d.diet.gf, homeDf: d.diet.df, homeNotes: d.diet.notes, homeConfirmed: true }
             : { fixtureId: fx.fixtureId, awayPlayers: d.players, awayVeg: d.diet.veg, awayVegan: d.diet.vegan, awayGf: d.diet.gf, awayDf: d.diet.df, awayNotes: d.diet.notes, awayConfirmed: true };
           saveFixturePatch(patch, (isHome ? fx.homeTeam : fx.awayTeam) + " teas saved!");
         });
@@ -2887,9 +3297,11 @@
         var exactOpp = (!fx.awayEmail && !fx.isDerby) ? findExactOppEmail(fx.awayTeam) : "";
         state.modalFixtureId = fid;
         state.modalTab = tab || "teas";
+        var uTeas = umpireTeasCount(fx);
         state.modalDraft = {
           homePlayers: fx.homePlayers,
-          includeUmpires: fx.includeUmpires,
+          includeUmpires: uTeas > 0,
+          umpireTeas: uTeas,
           awayPlayers: fx.awayPlayers,
           venue: fx.venue,
           teasMode: fx.teasMode,
@@ -2903,7 +3315,8 @@
           oppNote: "",
           autoRemind: fx.autoRemind !== false,
           umpSource: fx.umpSource,
-          umpires: fx.umpires
+          umpires: fx.umpires,
+          umpireNotes: fx.umpireNotes || ""
         };
         document.getElementById("mOppPreview").classList.add("hidden");
         document.getElementById("fixtureModal").classList.remove("hidden");
@@ -2980,9 +3393,11 @@
           document.getElementById("mpane-" + k).classList.toggle("hidden", k !== state.modalTab);
         });
 
-        var hTot = d.homePlayers + (d.includeUmpires ? 2 : 0);
+        var hTot = d.homePlayers + Number(d.umpireTeas || 0);
         document.getElementById("mHomeVal").textContent = hTot;
-        document.getElementById("mIncUmps").checked = !!d.includeUmpires;
+        document.getElementById("mIncUmps").checked = d.umpireTeas > 0;
+        var uLbl = document.getElementById("mIncUmpsLabel");
+        if (uLbl) uLbl.textContent = Number(d.umpireTeas) === 1 ? "+1 Umpire" : "+2 Umpires";
         document.getElementById("mAwayVal").textContent = d.awayPlayers;
         document.getElementById("mAwayHint").textContent = fx.awayConfirmed ? "Confirmed" : (fx.inviteSentAt ? ("Invite sent · " + fx.inviteSentAt) : "Not invited");
         document.getElementById("mVenueSel").value = d.venue;
@@ -3045,6 +3460,12 @@
         document.getElementById("mUmpShcBtn").classList.toggle("active", d.umpSource === "shc");
         document.getElementById("mUmpScBtn").classList.toggle("active", d.umpSource === "sc");
         document.getElementById("mUmpNames").value = d.umpires;
+        [0, 1, 2].forEach(function (n) {
+          document.getElementById("mUmpFood" + n).classList.toggle("active", Number(d.umpireTeas) === n);
+        });
+        document.getElementById("mUmpNotesWrap").classList.toggle("hidden", Number(d.umpireTeas) === 0 || d.teasMode === "no");
+        var umpNotesEl = document.getElementById("mUmpNotes");
+        if (document.activeElement !== umpNotesEl) umpNotesEl.value = d.umpireNotes || "";
 
         // Links pane
         var reqStatus = document.getElementById("mHomeReqStatus");
@@ -3542,7 +3963,11 @@
       });
       document.getElementById("mHomeDec").addEventListener("click", function () { state.modalDraft.homePlayers = Math.max(0, state.modalDraft.homePlayers - 1); renderModal(); });
       document.getElementById("mHomeInc").addEventListener("click", function () { state.modalDraft.homePlayers = Math.min(30, state.modalDraft.homePlayers + 1); renderModal(); });
-      document.getElementById("mIncUmps").addEventListener("change", function (e) { state.modalDraft.includeUmpires = e.target.checked; renderModal(); });
+      document.getElementById("mIncUmps").addEventListener("change", function (e) {
+        state.modalDraft.umpireTeas = e.target.checked ? (state.modalDraft.umpireTeas > 0 ? state.modalDraft.umpireTeas : 2) : 0;
+        state.modalDraft.includeUmpires = state.modalDraft.umpireTeas > 0;
+        renderModal();
+      });
       document.getElementById("mAwayDec").addEventListener("click", function () { state.modalDraft.awayPlayers = Math.max(0, state.modalDraft.awayPlayers - 1); renderModal(); });
       document.getElementById("mAwayInc").addEventListener("click", function () { state.modalDraft.awayPlayers = Math.min(30, state.modalDraft.awayPlayers + 1); renderModal(); });
       document.getElementById("mVenueSel").addEventListener("change", function (e) {
@@ -3556,13 +3981,15 @@
       document.getElementById("mKeyHolder").addEventListener("input", function (e) { state.modalDraft.keyHolder = e.target.value; });
       document.getElementById("mSaveTeasBtn").addEventListener("click", function () {
         var d = state.modalDraft;
+        var uTeas = d.teasMode === "no" ? 0 : Number(d.umpireTeas || 0);
         saveFixturePatch({
           fixtureId: state.modalFixtureId,
           venue: d.venue,
           venueLabel: d.venue === "tidworth" ? "Tidworth Oval" : (d.venue === "other" ? "Other Venue" : "Skew Bridge"),
           teasMode: d.teasMode,
           homePlayers: d.homePlayers,
-          includeUmpires: d.includeUmpires,
+          umpireTeas: uTeas,
+          includeUmpires: uTeas > 0,
           homeVeg: d.homeDiet.veg, homeVegan: d.homeDiet.vegan, homeGf: d.homeDiet.gf, homeDf: d.homeDiet.df, homeNotes: d.homeDiet.notes,
           homeConfirmed: true,
           awayPlayers: d.awayPlayers,
@@ -3634,6 +4061,30 @@
           });
       });
 
+      // Admin Umpire Coordinator Portal controls
+      function getUmpirePortalUrl() {
+        return state.umpirePortalToken ? (SITE_URL + "/#umpires=" + state.umpirePortalToken) : "";
+      }
+      document.getElementById("copyUmpirePortalBtn").addEventListener("click", function () {
+        var url = getUmpirePortalUrl();
+        if (!url) { toast("Unlock live Admin settings to get the permanent umpire link"); return; }
+        copyText(url, "Umpire Coordinator link");
+      });
+      document.getElementById("copyUmpireWaBtn").addEventListener("click", function () {
+        var url = getUmpirePortalUrl();
+        if (!url) { toast("Unlock live Admin settings to get the permanent umpire link"); return; }
+        copyText([
+          "SHC Matchday Umpires & Teas link (bookmark this for the season — no login needed):",
+          url,
+          "It shows only the upcoming home games. Pop in the umpire names and tap whether they need food (No food, 1 Umpire, or Both), plus any dietary notes."
+        ].join("\n\n"), "Umpire WhatsApp message");
+      });
+      document.getElementById("openUmpirePortalBtn").addEventListener("click", function () {
+        var url = getUmpirePortalUrl();
+        if (!url) { toast("Unlock live Admin settings to get the permanent umpire link"); return; }
+        window.open(url, "_blank", "noopener");
+      });
+
       // Admin Test Lab controls
       document.getElementById("testEmailInput").addEventListener("input", function (e) {
         state.testEmailAddr = e.target.value;
@@ -3688,6 +4139,11 @@
           return;
         }
         window.open(SITE_URL + "/#team=" + cap.teamToken, "_blank", "noopener");
+      });
+      document.getElementById("testOpenUmpPortalBtn").addEventListener("click", function () {
+        var url = getUmpirePortalUrl();
+        if (!url) { toast("Unlock live Admin settings to get the permanent umpire link"); return; }
+        window.open(url, "_blank", "noopener");
       });
       document.getElementById("testCopySquadWaBtn").addEventListener("click", function () {
         var fx = getTestFixture();
@@ -3775,8 +4231,27 @@
       document.getElementById("mUmpShcBtn").addEventListener("click", function () { state.modalDraft.umpSource = "shc"; renderModal(); });
       document.getElementById("mUmpScBtn").addEventListener("click", function () { state.modalDraft.umpSource = "sc"; renderModal(); });
       document.getElementById("mUmpNames").addEventListener("input", function (e) { state.modalDraft.umpires = e.target.value; });
+      [0, 1, 2].forEach(function (n) {
+        document.getElementById("mUmpFood" + n).addEventListener("click", function () {
+          state.modalDraft.umpireTeas = n;
+          state.modalDraft.includeUmpires = n > 0;
+          renderModal();
+        });
+      });
+      document.getElementById("mUmpNotes").addEventListener("input", function (e) {
+        state.modalDraft.umpireNotes = e.target.value;
+      });
       document.getElementById("mSaveUmpsBtn").addEventListener("click", function () {
-        saveFixturePatch({ fixtureId: state.modalFixtureId, umpSource: state.modalDraft.umpSource, umpires: state.modalDraft.umpires.trim() || "TBC" }, "Umpires updated");
+        var d = state.modalDraft;
+        var uTeas = d.teasMode === "no" ? 0 : Number(d.umpireTeas || 0);
+        saveFixturePatch({
+          fixtureId: state.modalFixtureId,
+          umpSource: d.umpSource,
+          umpires: String(d.umpires || "").trim() || (d.umpSource === "sc" ? "SC appointed" : "TBC"),
+          umpireTeas: uTeas,
+          includeUmpires: uTeas > 0,
+          umpireNotes: String(d.umpireNotes || "").trim()
+        }, "Umpires updated");
       });
 
       document.getElementById("mCopyHomeLinkBtn").addEventListener("click", function () {
@@ -3843,6 +4318,31 @@
         ].join("\n"), "Tidworth briefing");
       });
 
+      // Umpire Coordinator Portal controls
+      document.getElementById("umpDateSelect").addEventListener("change", function (e) {
+        if (!state.umpirePortal) return;
+        state.umpirePortal.selectedDate = e.target.value;
+        renderUmpirePortal();
+      });
+      function collectDirtyUmpireIds() {
+        var up = state.umpirePortal;
+        if (!up) return [];
+        return up.fixtures
+          .filter(function (fx) {
+            var d = up.drafts[fx.fixtureId];
+            return fx.matchdayDate === up.selectedDate && !fx.locked && d && d.dirty;
+          })
+          .map(function (fx) { return fx.fixtureId; });
+      }
+      document.getElementById("umpSaveAllTopBtn").addEventListener("click", function () {
+        var ids = collectDirtyUmpireIds();
+        if (ids.length) saveUmpireUpdates(ids, this);
+      });
+      document.getElementById("umpSaveAllBotBtn").addEventListener("click", function () {
+        var ids = collectDirtyUmpireIds();
+        if (ids.length) saveUmpireUpdates(ids, this);
+      });
+
       /* ---------- Service Worker ---------- */
       if ("serviceWorker" in navigator) {
         window.addEventListener("load", function () {
@@ -3853,6 +4353,11 @@
       /* ---------- Boot ---------- */
       function boot() {
         var hash = window.location.hash || "";
+        var umpMatch = hash.match(/^#umpires=([a-f0-9]{16,64})$/i);
+        if (umpMatch) {
+          loadUmpirePortal(umpMatch[1].toLowerCase());
+          return;
+        }
         var teamMatch = hash.match(/^#team=([a-f0-9]{16,64})$/i);
         if (teamMatch) {
           loadTeamPortal(teamMatch[1].toLowerCase());

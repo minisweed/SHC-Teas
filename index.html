@@ -802,7 +802,11 @@
           <div class="soft-box stack-sm">
             <label class="row fs-sm" style="cursor:pointer;">
               <input id="optAutoHomeMon" type="checkbox">
-              <span><strong class="t-ink">Auto-email home team captains every Monday morning</strong> <span class="fs-xs t-mute">(sends each captain their 1-tap link to confirm home tea numbers &amp; dietary notes)</span></span>
+              <span><strong class="t-ink">Auto-email home team captains every Monday morning</strong> <span class="fs-xs t-mute">(sends each captain their 1-tap link to confirm home tea numbers &amp; dietary notes, including SHC derbies)</span></span>
+            </label>
+            <label class="row fs-sm" style="cursor:pointer;">
+              <input id="optAutoNudgeTue" type="checkbox">
+              <span><strong class="t-ink">Tuesday 12:00 captain nudge</strong> <span class="fs-xs t-mute">(gentle reminder before the 5pm Tuesday deadline for unconfirmed SHC captains)</span></span>
             </label>
             <label class="row fs-sm" style="cursor:pointer;">
               <input id="optAutoClub" type="checkbox">
@@ -895,7 +899,7 @@
           <div class="row-between" style="align-items:flex-start;">
             <div>
               <h2 class="fs-xl fw-800 tight t-ink">Team Captains &amp; Contact Details</h2>
-              <p class="fs-sm t-ink2" style="margin-top:4px;">Assign each team’s captain name, phone number, and email. They are auto-filled into opposition invite emails, CC’d &amp; set as Reply-To, notified on opposition RSVPs, and sent Wednesday nudges / Tidworth guides.</p>
+              <p class="fs-sm t-ink2" style="margin-top:4px;">Assign each team’s captain name, phone number, and email. They are auto-filled into opposition invite emails, CC’d &amp; set as Reply-To, sent Monday requests (including SHC derbies), Tuesday 12:00 / Wednesday 17:00 nudges, Tidworth guides, and get a permanent bookmarkable team hub link.</p>
             </div>
             <span id="captainsAssignedPill" class="pill pill-pending">0 assigned</span>
           </div>
@@ -1047,6 +1051,8 @@
           <div class="stack-xs">
             <label for="mOppEmail" class="label">Opposition Captain Email</label>
             <input id="mOppEmail" type="email" class="input" placeholder="captain@club.example.uk">
+            <div id="mOppEmailPrefillHint" class="hidden fs-xs t-claret fw-600"></div>
+            <div id="mSavedChipsLabel" class="hidden fs-xs t-mute" style="margin-top:4px;"></div>
             <div id="mSavedChips" class="chip-wrap" style="margin-top:4px;"></div>
           </div>
           <div id="mOppReplyAdminWrap" class="hidden stack-xs">
@@ -1252,7 +1258,8 @@
               teamName: c.teamName,
               contactName: String(c.contactName || "").trim(),
               phone: String(c.phone || "").trim(),
-              email: String(c.email || "").trim()
+              email: String(c.email || "").trim(),
+              teamToken: String(c.teamToken || "").trim()
             };
           }
         }
@@ -1262,6 +1269,102 @@
       function getHomeCaptainEmail(teamName) {
         var c = getHomeCaptainContact(teamName);
         return (c && c.email) ? c.email : "";
+      }
+
+      function extractClubPrefix(teamName) {
+        var s = normalizeTeamKey(teamName);
+        if (!s) return "";
+        var prev;
+        do {
+          prev = s;
+          s = s.replace(/\s+(?:men's|mens|ladies|women's|womens|mixed|vets|dev|development|boys|girls)$/i, "").trim();
+          s = s.replace(/\s+(?:\d+[a-z]?s?|[ivx]+|[a-z])$/i, "").trim();
+        } while (s !== prev && s.length > 0);
+        if (s.length < 4 || s === "salisbury") return "";
+        return s;
+      }
+
+      function findExactOppEmail(teamName) {
+        var target = normalizeTeamKey(teamName);
+        if (!target) return "";
+        for (var i = 0; i < state.contacts.length; i++) {
+          var c = state.contacts[i];
+          if (c.type === "opposition" && normalizeTeamKey(c.teamName) === target && c.email) {
+            return String(c.email).trim().toLowerCase();
+          }
+        }
+        return "";
+      }
+
+      function findSameClubOppContacts(teamName) {
+        var prefix = extractClubPrefix(teamName);
+        if (!prefix) return [];
+        var target = normalizeTeamKey(teamName);
+        var out = [];
+        var seen = {};
+        for (var i = 0; i < state.contacts.length; i++) {
+          var c = state.contacts[i];
+          if (c.type !== "opposition" || !c.email) continue;
+          var ck = normalizeTeamKey(c.teamName);
+          if (!ck || ck === target || seen[ck]) continue;
+          if (extractClubPrefix(c.teamName) === prefix) {
+            seen[ck] = true;
+            out.push({ teamName: c.teamName, email: String(c.email).trim().toLowerCase() });
+            if (out.length >= 4) break;
+          }
+        }
+        return out;
+      }
+
+      function renderQuickCountHtml(players, includeUmpires, isHome, prefix) {
+        var nums = [11, 12, 13, 14, 15];
+        var pills = nums.map(function (n) {
+          var cls = players === n ? "chip-diet-active" : "chip-diet";
+          var style = players === n ? "padding:5px 12px;cursor:pointer;" : "padding:5px 12px;";
+          return '<button type="button" data-' + prefix + '-qnum="' + n + '" class="' + cls + '" style="' + style + '">' + n + '</button>';
+        });
+        var isZero = players === 0 && (!isHome || !includeUmpires);
+        var zeroCls = isZero ? "chip-diet-active" : "chip-diet";
+        var zeroStyle = isZero ? "padding:5px 12px;cursor:pointer;" : "padding:5px 12px;";
+        pills.push('<button type="button" data-' + prefix + '-qzero="1" class="' + zeroCls + '" style="' + zeroStyle + '">Not staying (0)</button>');
+        return '<div class="chip-wrap" style="justify-content:center;margin-top:6px;">' + pills.join("") + '</div>';
+      }
+
+      function bindQuickCountButtons(draft, isHome, prefix, onChange) {
+        document.querySelectorAll("[data-" + prefix + "-qnum]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var n = Number(btn.getAttribute("data-" + prefix + "-qnum"));
+            draft.players = n;
+            var maxTot = n + (isHome && draft.includeUmpires ? 2 : 0);
+            ["veg", "vegan", "gf", "df"].forEach(function (k) {
+              if ((draft.diet[k] || 0) > maxTot) draft.diet[k] = maxTot;
+            });
+            onChange();
+          });
+        });
+        document.querySelectorAll("[data-" + prefix + "-qzero]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            draft.players = 0;
+            if (isHome) draft.includeUmpires = false;
+            draft.diet.veg = 0;
+            draft.diet.vegan = 0;
+            draft.diet.gf = 0;
+            draft.diet.df = 0;
+            onChange();
+          });
+        });
+      }
+
+      function buildSquadCheckWa(r, isHome) {
+        var myTeam = isHome ? r.homeTeam : r.awayTeam;
+        var oppTeam = isHome ? r.awayTeam : r.homeTeam;
+        var venueLine = r.venue === "tidworth"
+          ? "Tidworth picnic teas at Clarendon Social Club (SP9 7QA)"
+          : "Skew Bridge Clubhouse (SP2 9NY)";
+        var deadline = formatTeasDeadlineDate(r.matchdayDate);
+        return "🏑 *" + myTeam + " v " + oppTeam + "* — " + formatShortDate(r.matchdayDate) + " (" + r.time + " pushback)\n" +
+          "Teas: " + venueLine + "\n\n" +
+          "Please reply if you're staying for teas (and any dietary requirements or allergies) by 5pm on " + deadline + " 👍";
       }
 
       var DEFAULT_SKEW_BRIDGE_INFO = "Salisbury & South Wilts Sports Club, Skewbridge, Wilton Road, Salisbury SP2 9NY. Parking and changing facilities are both available on-site, close to the pitch.";
@@ -1395,6 +1498,7 @@
         adminUnlocked: false,
         adminConfigured: true,
         adminInvitePrevVenue: "skew_bridge",
+        teamPortal: null,
         adminSettings: null,
         captains: [],
         fixtures: [],
@@ -1745,8 +1849,18 @@
         renderAll();
       }
 
-      /* ---------- Public RSVP View (#rsvp=<token>) ---------- */
-      function loadPublicRsvp(token) {
+      /* ---------- Public RSVP View (#rsvp=<token> & #team=<teamToken>) ---------- */
+      function setPublicDraftFromRsvp(rsvp) {
+        state.pubDraft = {
+          players: rsvp.players,
+          includeUmpires: !!rsvp.includeUmpires,
+          diet: Object.assign({ veg: 0, vegan: 0, gf: 0, df: 0, notes: "" }, rsvp.diet || {}),
+          keyHolder: rsvp.keyHolder || ""
+        };
+      }
+
+      function loadPublicRsvp(token, keepTeamPortal) {
+        if (!keepTeamPortal) state.teamPortal = null;
         showView("rsvp");
         if (!API_URL) {
           document.getElementById("pubTitle").textContent = "Not Connected Yet";
@@ -1763,12 +1877,7 @@
             }
             state.pubRsvp = normalizeFixture(res.rsvp);
             state.pubRsvp.token = token;
-            state.pubDraft = {
-              players: res.rsvp.players,
-              includeUmpires: !!res.rsvp.includeUmpires,
-              diet: Object.assign({ veg: 0, vegan: 0, gf: 0, df: 0, notes: "" }, res.rsvp.diet || {}),
-              keyHolder: res.rsvp.keyHolder || ""
-            };
+            setPublicDraftFromRsvp(res.rsvp);
             renderPublicRsvp();
           })
           .catch(function () {
@@ -1777,29 +1886,181 @@
           });
       }
 
+      function loadTeamPortal(teamToken) {
+        state.teamPortal = null;
+        showView("rsvp");
+        document.getElementById("pubBadge").textContent = "Captain Hub";
+        document.getElementById("pubTitle").textContent = "Loading team hub\u2026";
+        document.getElementById("pubMeta").textContent = "";
+        document.getElementById("pubBody").innerHTML = '<p class="fs-sm t-mute text-center">Fetching your upcoming home fixtures&hellip;</p>';
+        if (!API_URL) {
+          document.getElementById("pubTitle").textContent = "Not Connected Yet";
+          document.getElementById("pubBody").innerHTML = '<div class="danger-box">This teas site has not been connected to its spreadsheet yet. Please check back soon.</div>';
+          return;
+        }
+        apiGet({ action: "team", token: teamToken })
+          .then(function (res) {
+            if (!res.ok) {
+              document.getElementById("pubTitle").textContent = "Team Link Not Found";
+              document.getElementById("pubMeta").textContent = "";
+              document.getElementById("pubBody").innerHTML = '<div class="danger-box">' + esc(res.error || "This team link is invalid.") + '</div>';
+              return;
+            }
+            state.teamPortal = {
+              token: teamToken,
+              teamName: res.teamName || "SHC Team",
+              upcoming: Array.isArray(res.upcoming) ? res.upcoming : []
+            };
+            if (!state.teamPortal.upcoming.length || !res.activeRsvp || !res.activeToken) {
+              document.getElementById("pubBadge").textContent = state.teamPortal.teamName + " · Captain Hub";
+              document.getElementById("pubTitle").textContent = "No Upcoming Home Games";
+              document.getElementById("pubMeta").textContent = "Salisbury Hockey Club";
+              document.getElementById("pubBody").innerHTML =
+                '<div class="soft-box stack-xs text-center">' +
+                  '<div class="fw-700 t-ink">Nothing to confirm right now</div>' +
+                  '<p class="fs-xs t-ink2">Bookmark this page on your phone &mdash; ' + esc(state.teamPortal.teamName) + '\u2019s next home game will appear here automatically once scheduled.</p>' +
+                '</div>';
+              return;
+            }
+            state.pubRsvp = normalizeFixture(res.activeRsvp);
+            state.pubRsvp.token = res.activeToken;
+            setPublicDraftFromRsvp(res.activeRsvp);
+            renderPublicRsvp();
+          })
+          .catch(function () {
+            document.getElementById("pubTitle").textContent = "Connection Issue";
+            document.getElementById("pubBody").innerHTML = '<div class="danger-box">Could not load your team hub right now. Please refresh and try again.</div>';
+          });
+      }
+
       function renderPublicRsvp() {
         var r = state.pubRsvp;
         var d = state.pubDraft;
         var isHome = r.side === "home";
-        document.getElementById("pubBadge").textContent = isHome ? "SHC Captain Confirm" : "Visiting Team Teas";
+        var portal = state.teamPortal;
+        document.getElementById("pubBadge").textContent = portal
+          ? (portal.teamName + " · Captain Hub")
+          : (isHome ? "SHC Captain Confirm" : (r.isDerby ? "SHC Derby Teas" : "Visiting Team Teas"));
         document.getElementById("pubTitle").textContent = r.homeTeam + " v " + r.awayTeam;
         document.getElementById("pubMeta").textContent = formatShortDate(r.matchdayDate) + " · " + r.time + " · " + r.venueLabel;
+
+        var switcherHtml = "";
+        if (portal && portal.upcoming.length > 1) {
+          switcherHtml =
+            '<div class="stack-xs">' +
+              '<label for="pubTeamGameSel" class="label">Upcoming ' + esc(portal.teamName) + ' Games</label>' +
+              '<select id="pubTeamGameSel" class="input fs-xs fw-700" style="cursor:pointer;">' +
+                portal.upcoming.map(function (u) {
+                  var oppLabel = u.side === "home" ? ("v " + u.awayTeam) : ("v " + u.homeTeam + " (derby)");
+                  var tick = u.confirmed ? " \u2713" : " · pending";
+                  return '<option value="' + esc(u.token) + '" ' + (u.token === r.token ? "selected" : "") + '>' +
+                    esc(formatShortDate(u.matchdayDate) + " · " + u.time + " " + oppLabel + tick) +
+                  '</option>';
+                }).join("") +
+              '</select>' +
+            '</div>';
+        }
+
+        var bookmarkTipHtml = portal
+          ? '<p class="text-center fs-xs t-mute divider-t" style="padding-top:10px;margin:0;">Bookmark this page on your phone &mdash; it automatically shows <strong class="t-ink2">' + esc(portal.teamName) + '\u2019s</strong> next home game every week.</p>'
+          : '';
 
         var body = document.getElementById("pubBody");
         if (r.locked) {
           body.innerHTML =
+            switcherHtml +
             '<div class="gold-box stack-xs">' +
               '<div class="fw-700 t-ink">Numbers Locked for Saturday</div>' +
               '<p class="fs-xs t-gold-dark">Teas numbers have already been sent to the club. Please contact the SHC captain directly for any late changes.</p>' +
-            '</div>';
+            '</div>' +
+            bookmarkTipHtml;
+          var lockedSel = document.getElementById("pubTeamGameSel");
+          if (lockedSel) {
+            lockedSel.addEventListener("change", function (e) { loadPublicRsvp(e.target.value, true); });
+          }
           return;
         }
 
+        var oppStatusHtml = "";
+        if (isHome) {
+          if (r.awayConfirmed) {
+            var awayCountTxt = r.awayPlayers === 0 ? "Not staying (0 teas)" : (r.awayPlayers + " teas");
+            var cleanDietTxt = String(r.awayDietText || "").trim();
+            var showDiet = r.awayPlayers > 0 && cleanDietTxt && !/^(?:all\s+standard|none|0)$/i.test(cleanDietTxt);
+            oppStatusHtml =
+              '<div class="soft-box stack-xs" style="border-color:#c6e5d5;background:#f4fbf7;">' +
+                '<div class="row-between" style="align-items:center;">' +
+                  '<span class="fs-xs fw-700 t-ink">Opposition Status</span>' +
+                  '<span class="pill pill-ready"><span class="dot dot-green"></span>Confirmed</span>' +
+                '</div>' +
+                '<div class="fs-xs t-ink2">' + esc(r.awayTeam) + ': <strong class="t-ink">' + esc(awayCountTxt) + '</strong>' +
+                  (showDiet ? (' · ' + esc(cleanDietTxt)) : '') +
+                '</div>' +
+              '</div>';
+          } else if (r.isDerby) {
+            oppStatusHtml =
+              '<div class="soft-box stack-xs">' +
+                '<div class="row-between" style="align-items:center;">' +
+                  '<span class="fs-xs fw-700 t-ink">Opposition Status</span>' +
+                  '<span class="pill pill-pending"><span class="dot dot-amber"></span>SHC Derby</span>' +
+                '</div>' +
+                '<div class="fs-xs t-ink2">' + esc(r.awayTeam) + (r.awayInviteSentAt ? (' emailed (' + esc(r.awayInviteSentAt) + ') · waiting for confirmation') : ' captain will be emailed automatically') + '</div>' +
+              '</div>';
+          } else if (r.awayInviteSentAt) {
+            oppStatusHtml =
+              '<div class="soft-box stack-xs">' +
+                '<div class="row-between" style="align-items:center;">' +
+                  '<span class="fs-xs fw-700 t-ink">Opposition Status</span>' +
+                  '<span class="pill pill-pending"><span class="dot dot-amber"></span>Waiting</span>' +
+                '</div>' +
+                '<div class="fs-xs t-ink2">Invite sent to ' + esc(r.awayTeam) + ' (' + esc(r.awayInviteSentAt) + ') · auto-reminder Wed</div>' +
+              '</div>';
+          } else {
+            oppStatusHtml =
+              '<div class="soft-box stack-xs">' +
+                '<div class="row-between" style="align-items:center;">' +
+                  '<span class="fs-xs fw-700 t-ink">Opposition Status</span>' +
+                  '<span class="pill pill-pending"><span class="dot dot-amber"></span>Not invited yet</span>' +
+                '</div>' +
+                '<div class="fs-xs t-ink2">Send ' + esc(r.awayTeam) + ' their 10-second teas link below.</div>' +
+              '</div>';
+          }
+        }
+
+        var oppInviteHtml = "";
+        if (isHome && !r.isDerby) {
+          var shouldOpen = !r.awayConfirmed && !r.awayInviteSentAt;
+          var sameClub = (!r.awayEmail && Array.isArray(r.sameClubContacts)) ? r.sameClubContacts : [];
+          var sameClubHtml = sameClub.length
+            ? '<div class="stack-xs" style="margin-top:4px;">' +
+                '<div class="fs-xs t-mute">Other saved contacts at this club (teams may have different emails):</div>' +
+                '<div class="chip-wrap">' + sameClub.map(function (c, idx) {
+                  return '<button type="button" data-pub-sc="' + idx + '" class="chip-diet" style="padding:4px 10px;font-size:12px;">' + esc(c.teamName) + '</button>';
+                }).join("") + '</div>' +
+              '</div>'
+            : '';
+          oppInviteHtml =
+            '<details class="divider-t" ' + (shouldOpen ? 'open' : '') + '>' +
+              '<summary>' + (r.awayInviteSentAt ? 'Resend or update opposition invite' : 'Send opposition invite email') + '</summary>' +
+              '<div class="stack-xs" style="margin-top:10px;">' +
+                (r.awayInviteSentAt ? '<div class="fs-xs t-claret fw-600">Invite already sent (' + esc(r.awayInviteSentAt) + ')</div>' : '') +
+                '<input id="pubOppEmail" type="email" class="input fs-sm" placeholder="opp.captain@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
+                (r.awayEmailPrefilled ? '<div class="fs-xs t-claret fw-600">Pre-filled from saved contact for ' + esc(r.awayTeam) + ' &mdash; check before sending</div>' : '') +
+                sameClubHtml +
+                '<button id="pubSendOpp" type="button" class="btn-soft w-full">Email Opposition RSVP Link</button>' +
+                '<div class="fs-xs t-mute text-center">Opposition replies go automatically to: <strong class="t-ink2">' + (r.hasCaptainEmail ? (esc(r.homeTeam) + ' captain') : 'Club coordinator') + '</strong></div>' +
+              '</div>' +
+            '</details>';
+        }
+
         var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        var submitLabel = tot === 0 ? "Confirm Not Staying (0 Teas)" : ("Confirm " + tot + " Teas");
         body.innerHTML =
+          switcherHtml +
           (r.venue === "tidworth"
             ? '<div class="gold-box fs-xs fw-600 t-gold-dark">This match is at <strong>Tidworth Oval (SP9 7SG)</strong> with <strong>Picnic Teas</strong> at <strong>Clarendon Social Club (SP9 7QA)</strong>.</div>'
             : '<div class="soft-box fs-xs t-ink2">Post-match teas served at <strong>Skew Bridge Clubhouse (SP2 9NY)</strong>.</div>') +
+          oppStatusHtml +
           '<div class="text-center stack-xs">' +
             '<div class="label">How many players staying for teas?</div>' +
             '<div class="row" style="justify-content:center;gap:16px;">' +
@@ -1807,6 +2068,7 @@
               '<span id="pubCount" class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
               '<button id="pubInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
             '</div>' +
+            renderQuickCountHtml(d.players, d.includeUmpires, isHome, "pub") +
             (isHome
               ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="pubUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
               : '') +
@@ -1824,42 +2086,57 @@
             ? '<div class="stack-xs"><label for="pubKeys" class="label t-gold">Tidworth Key Holder</label><input id="pubKeys" type="text" class="input" placeholder="Who is collecting the blue-tag keys?" value="' + esc(d.keyHolder) + '"></div>'
             : '') +
           '<div class="stack-xs">' +
-            '<button id="pubSubmit" type="button" class="btn-claret w-full">Confirm ' + tot + ' Teas</button>' +
+            '<button id="pubSubmit" type="button" class="btn-claret w-full">' + submitLabel + '</button>' +
+            ((isHome || r.isDerby) ? '<button id="pubCopySquadWa" type="button" class="btn-soft w-full">Copy Squad WhatsApp Check</button>' : '') +
             '<p class="text-center fs-xs t-mute">' + (r.confirmed ? "Already confirmed — tap again to update." : "No login required · Takes 5 seconds.") + '</p>' +
           '</div>' +
-          (isHome
-            ? '<details class="divider-t" ' + (r.awayEmail && !r.awayConfirmed ? '' : '') + '>' +
-                '<summary>Need to invite the opposition captain?</summary>' +
-                '<div class="stack-xs" style="margin-top:10px;">' +
-                  (r.awayInviteSentAt ? '<div class="fs-xs t-claret fw-600">Invite already sent (' + esc(r.awayInviteSentAt) + ')</div>' : '') +
-                  '<input id="pubOppEmail" type="email" class="input fs-sm" placeholder="opp.captain@club.example.uk" value="' + esc(r.awayEmail || "") + '">' +
-                  '<button id="pubSendOpp" type="button" class="btn-soft w-full">Email Opposition RSVP Link</button>' +
-                  '<div class="fs-xs t-mute text-center">Opposition replies go automatically to: <strong class="t-ink2">' + (r.hasCaptainEmail ? (esc(r.homeTeam) + ' captain') : 'Club coordinator') + '</strong></div>' +
-                '</div>' +
-              '</details>'
-            : '');
+          oppInviteHtml +
+          bookmarkTipHtml;
 
+        var gameSel = document.getElementById("pubTeamGameSel");
+        if (gameSel) {
+          gameSel.addEventListener("change", function (e) { loadPublicRsvp(e.target.value, true); });
+        }
         renderDietChips("pubDietChips", "pubDietSummary", d.diet, tot, renderPublicRsvp);
+        bindQuickCountButtons(d, isHome, "pub", renderPublicRsvp);
         document.getElementById("pubDec").addEventListener("click", function () { d.players = Math.max(0, d.players - 1); renderPublicRsvp(); });
         document.getElementById("pubInc").addEventListener("click", function () { d.players = Math.min(30, d.players + 1); renderPublicRsvp(); });
+        var waBtn = document.getElementById("pubCopySquadWa");
+        if (waBtn) {
+          waBtn.addEventListener("click", function () { copyText(buildSquadCheckWa(r, isHome), "Squad WhatsApp message"); });
+        }
         if (isHome) {
           document.getElementById("pubUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderPublicRsvp(); });
           var keysEl = document.getElementById("pubKeys");
           if (keysEl) keysEl.addEventListener("input", function (e) { d.keyHolder = e.target.value; });
-          document.getElementById("pubSendOpp").addEventListener("click", function () {
-            var em = document.getElementById("pubOppEmail").value.trim();
-            if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
-            var btn = document.getElementById("pubSendOpp");
-            btn.disabled = true; btn.textContent = "Sending…";
-            apiPost({ action: "sendOppositionEmail", token: r.token, email: em, autoRemind: true })
-              .then(function (res) {
-                if (!res.ok) { toast(res.error || "Could not send invite"); btn.disabled = false; btn.textContent = "Email Opposition RSVP Link"; return; }
-                state.pubRsvp = normalizeFixture(res.rsvp); state.pubRsvp.token = r.token;
-                toast(res.message || "Invite sent!");
-                renderPublicRsvp();
-              })
-              .catch(function () { toast("Network error"); btn.disabled = false; btn.textContent = "Email Opposition RSVP Link"; });
+          document.querySelectorAll("[data-pub-sc]").forEach(function (btn) {
+            btn.addEventListener("click", function () {
+              var c = (r.sameClubContacts || [])[Number(btn.getAttribute("data-pub-sc"))];
+              var inp = document.getElementById("pubOppEmail");
+              if (c && inp) inp.value = c.email;
+            });
           });
+          var sendOppBtn = document.getElementById("pubSendOpp");
+          if (sendOppBtn) {
+            sendOppBtn.addEventListener("click", function () {
+              var em = document.getElementById("pubOppEmail").value.trim();
+              if (!em || em.indexOf("@") === -1) { toast("Enter a valid opposition email"); return; }
+              sendOppBtn.disabled = true; sendOppBtn.textContent = "Sending…";
+              apiPost({ action: "sendOppositionEmail", token: r.token, email: em, autoRemind: true })
+                .then(function (res) {
+                  if (!res.ok) { toast(res.error || "Could not send invite"); sendOppBtn.disabled = false; sendOppBtn.textContent = "Email Opposition RSVP Link"; return; }
+                  state.pubRsvp = normalizeFixture(res.rsvp); state.pubRsvp.token = r.token;
+                  if (state.teamPortal) {
+                    state.teamPortal.upcoming.forEach(function (u) {
+                      if (u.token === r.token) u.awayConfirmed = !!res.rsvp.awayConfirmed;
+                    });
+                  }
+                  toast(res.message || "Invite sent!");
+                  renderPublicRsvp();
+                })
+                .catch(function () { toast("Network error"); sendOppBtn.disabled = false; sendOppBtn.textContent = "Email Opposition RSVP Link"; });
+            });
+          }
         }
         document.getElementById("pubNotes").addEventListener("input", function (e) { d.diet.notes = e.target.value; });
         document.getElementById("pubSubmit").addEventListener("click", function () {
@@ -1875,6 +2152,14 @@
           }).then(function (res) {
             if (!res.ok) { toast(res.error || "Could not save"); btn.disabled = false; renderPublicRsvp(); return; }
             state.pubRsvp = normalizeFixture(res.rsvp); state.pubRsvp.token = r.token;
+            if (state.teamPortal) {
+              state.teamPortal.upcoming.forEach(function (u) {
+                if (u.token === r.token) {
+                  u.confirmed = !!res.rsvp.confirmed;
+                  if (isHome) u.awayConfirmed = !!res.rsvp.awayConfirmed;
+                }
+              });
+            }
             toast("Confirmed! Thanks.");
             renderPublicRsvp();
           }).catch(function () { toast("Network error"); btn.disabled = false; renderPublicRsvp(); });
@@ -2058,7 +2343,7 @@
         state.capFixtureId = fx.fixtureId;
         state.capDraft = state.capMode === "home"
           ? { players: fx.homePlayers, includeUmpires: fx.includeUmpires, diet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes } }
-          : { players: fx.awayPlayers || 12, includeUmpires: false, diet: { veg: fx.awayVeg, vegan: fx.awayVegan, gf: fx.awayGf, df: fx.awayDf, notes: fx.awayNotes } };
+          : { players: fx.awayConfirmed ? fx.awayPlayers : (fx.awayPlayers || 12), includeUmpires: false, diet: { veg: fx.awayVeg, vegan: fx.awayVegan, gf: fx.awayGf, df: fx.awayDf, notes: fx.awayNotes } };
       }
 
       function renderCaptainSim() {
@@ -2079,11 +2364,12 @@
 
         document.getElementById("capModeAwayBtn").classList.toggle("active", !isHome);
         document.getElementById("capModeHomeBtn").classList.toggle("active", isHome);
-        document.getElementById("capHeroBadge").textContent = isHome ? "SHC Captain Confirm" : "Visiting Team Teas";
+        document.getElementById("capHeroBadge").textContent = isHome ? "SHC Captain Confirm" : (fx.isDerby ? "SHC Derby Teas" : "Visiting Team Teas");
         document.getElementById("capHeroTitle").textContent = fx.homeTeam + " v " + fx.awayTeam;
         document.getElementById("capHeroMeta").textContent = formatShortDate(fx.matchdayDate) + " · " + fx.time + " · " + fx.venueLabel;
 
         var tot = d.players + (isHome && d.includeUmpires ? 2 : 0);
+        var submitLabel = tot === 0 ? "Confirm Not Staying (0 Teas)" : ("Confirm " + tot + " Teas");
         document.getElementById("capSimBody").innerHTML =
           (fx.venue === "tidworth"
             ? '<div class="gold-box fs-xs fw-600 t-gold-dark">Tidworth Oval (SP9 7SG) &middot; Picnic Teas at Clarendon Social Club (SP9 7QA).</div>'
@@ -2095,6 +2381,7 @@
               '<span class="fs-2xl fw-800 tight t-ink tabular" style="min-width:52px;">' + d.players + '</span>' +
               '<button id="simInc" type="button" class="btn-circle btn-circle-lg">+</button>' +
             '</div>' +
+            renderQuickCountHtml(d.players, d.includeUmpires, isHome, "sim") +
             (isHome
               ? '<label class="row fs-xs fw-600 t-ink2" style="justify-content:center;cursor:pointer;margin-top:4px;"><input id="simUmps" type="checkbox" ' + (d.includeUmpires ? 'checked' : '') + '> <span>Include +2 Umpire teas</span></label>'
               : '') +
@@ -2108,12 +2395,18 @@
             '<label for="simNotes" class="label">Allergies or Notes (Optional)</label>' +
             '<input id="simNotes" type="text" class="input" placeholder="e.g. Specific food allergies or notes" value="' + esc(d.diet.notes) + '">' +
           '</div>' +
-          '<button id="simConfirm" type="button" class="btn-claret w-full">Confirm ' + tot + ' Teas</button>';
+          '<div class="stack-xs">' +
+            '<button id="simConfirm" type="button" class="btn-claret w-full">' + submitLabel + '</button>' +
+            ((isHome || fx.isDerby) ? '<button id="simCopySquadWa" type="button" class="btn-soft w-full">Copy Squad WhatsApp Check</button>' : '') +
+          '</div>';
 
         renderDietChips("simDietChips", "simDietSummary", d.diet, tot, renderCaptainSim);
+        bindQuickCountButtons(d, isHome, "sim", renderCaptainSim);
         document.getElementById("simDec").addEventListener("click", function () { d.players = Math.max(0, d.players - 1); renderCaptainSim(); });
         document.getElementById("simInc").addEventListener("click", function () { d.players = Math.min(30, d.players + 1); renderCaptainSim(); });
         if (isHome) document.getElementById("simUmps").addEventListener("change", function (e) { d.includeUmpires = e.target.checked; renderCaptainSim(); });
+        var simWaBtn = document.getElementById("simCopySquadWa");
+        if (simWaBtn) simWaBtn.addEventListener("click", function () { copyText(buildSquadCheckWa(fx, isHome), "Squad WhatsApp message"); });
         document.getElementById("simNotes").addEventListener("input", function (e) { d.diet.notes = e.target.value; });
         document.getElementById("simConfirm").addEventListener("click", function () {
           var patch = isHome
@@ -2128,8 +2421,12 @@
         var name = cap ? String(cap.contactName || "") : "";
         var phone = cap ? String(cap.phone || "") : "";
         var email = cap ? String(cap.email || "") : "";
+        var tok = cap ? String(cap.teamToken || "").trim() : "";
         return '<div class="stack-xs" data-cap-row="' + esc(teamName) + '" style="gap:4px;">' +
-          '<div class="fs-xs fw-700 t-ink">' + esc(teamName) + '</div>' +
+          '<div class="row-between" style="align-items:center;">' +
+            '<div class="fs-xs fw-700 t-ink">' + esc(teamName) + '</div>' +
+            (tok ? '<button type="button" class="btn-link fs-xs" data-copy-team-link="' + esc(tok) + '" data-copy-team-name="' + esc(teamName) + '">Copy Team Link</button>' : '') +
+          '</div>' +
           '<div class="cap-fields">' +
             '<input type="text" data-cap-field="contactName" class="input fs-xs" placeholder="Captain name" value="' + esc(name) + '">' +
             '<input type="tel" data-cap-field="phone" class="input fs-xs" placeholder="Phone (07...)" value="' + esc(phone) + '">' +
@@ -2169,6 +2466,14 @@
         document.getElementById("otherCaptainsList").innerHTML = otherTeams.map(function (t) {
           return captainRowHtml(t, getHomeCaptainContact(t));
         }).join("");
+
+        document.querySelectorAll("[data-copy-team-link]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            var tok = btn.getAttribute("data-copy-team-link");
+            var tName = btn.getAttribute("data-copy-team-name") || "Team";
+            copyText(SITE_URL + "/#team=" + tok, tName + " permanent captain link");
+          });
+        });
 
         var assigned = state.captains.filter(function (c) {
           return String(c.email || "").trim() || String(c.contactName || "").trim() || String(c.phone || "").trim();
@@ -2242,6 +2547,7 @@
         if (document.activeElement !== cIn) cIn.value = s.COORDINATOR_EMAIL || "";
 
         document.getElementById("optAutoHomeMon").checked = !!s.AUTO_EMAIL_HOME_CAPTAINS_MON;
+        document.getElementById("optAutoNudgeTue").checked = !!s.AUTO_NUDGE_TUE;
         document.getElementById("optAutoClub").checked = !!s.AUTO_SEND_CLUB_THU;
         document.getElementById("optLockAfter").checked = !!s.LOCK_AFTER_CLUB_EMAIL;
         document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
@@ -2272,6 +2578,7 @@
         var fx = state.fixtures.find(function (f) { return f.fixtureId === fid; });
         if (!fx) return;
         var savedCap = getHomeCaptainEmail(fx.homeTeam);
+        var exactOpp = (!fx.awayEmail && !fx.isDerby) ? findExactOppEmail(fx.awayTeam) : "";
         state.modalFixtureId = fid;
         state.modalTab = tab || "teas";
         state.modalDraft = {
@@ -2282,7 +2589,8 @@
           teasMode: fx.teasMode,
           homeDiet: { veg: fx.homeVeg, vegan: fx.homeVegan, gf: fx.homeGf, df: fx.homeDf, notes: fx.homeNotes },
           keyHolder: fx.keyHolder || "",
-          awayEmail: fx.awayEmail || "",
+          awayEmail: fx.awayEmail || exactOpp || "",
+          awayEmailPrefilled: Boolean(!fx.awayEmail && !fx.isDerby && exactOpp),
           replyTo: savedCap,
           saveCaptainEmail: false,
           saveCapTouched: false,
@@ -2383,10 +2691,35 @@
         // Email pane
         var oppIn = document.getElementById("mOppEmail");
         if (document.activeElement !== oppIn) oppIn.value = d.awayEmail;
+        var prefHint = document.getElementById("mOppEmailPrefillHint");
+        if (d.awayEmailPrefilled) {
+          prefHint.textContent = "Pre-filled from saved contact for " + fx.awayTeam + " — check before sending";
+          prefHint.classList.remove("hidden");
+        } else {
+          prefHint.textContent = "";
+          prefHint.classList.add("hidden");
+        }
         syncReplyToUi(fx);
         document.getElementById("mOppRemind").checked = d.autoRemind;
 
-        var oppContacts = state.contacts.filter(function (c) { return c.type === "opposition"; }).slice(0, 8);
+        var sameClub = fx.isDerby ? [] : findSameClubOppContacts(fx.awayTeam);
+        var sameClubKeys = {};
+        sameClub.forEach(function (c) { sameClubKeys[normalizeTeamKey(c.teamName)] = true; });
+        var otherOpp = state.contacts.filter(function (c) {
+          return c.type === "opposition" && !sameClubKeys[normalizeTeamKey(c.teamName)];
+        });
+        var oppContacts = sameClub.concat(otherOpp).slice(0, 8);
+        var chipsLabel = document.getElementById("mSavedChipsLabel");
+        if (sameClub.length) {
+          chipsLabel.textContent = "Other saved contacts at this club (teams may have different emails):";
+          chipsLabel.classList.remove("hidden");
+        } else if (oppContacts.length) {
+          chipsLabel.textContent = "Saved opposition contacts:";
+          chipsLabel.classList.remove("hidden");
+        } else {
+          chipsLabel.textContent = "";
+          chipsLabel.classList.add("hidden");
+        }
         document.getElementById("mSavedChips").innerHTML = oppContacts.map(function (c, i) {
           return '<button type="button" data-sc="' + i + '" class="chip-diet" style="padding:4px 10px;font-size:12px;">' + esc(c.teamName) + '</button>';
         }).join("");
@@ -2394,7 +2727,9 @@
           btn.addEventListener("click", function () {
             var c = oppContacts[Number(btn.getAttribute("data-sc"))];
             d.awayEmail = c.email;
+            d.awayEmailPrefilled = false;
             document.getElementById("mOppEmail").value = c.email;
+            prefHint.classList.add("hidden");
             renderOppPreview(fx);
           });
         });
@@ -2608,6 +2943,7 @@
             CLUB_TEAS_EMAIL: "",
             COORDINATOR_EMAIL: "hello@dave-hillier.co.uk",
             AUTO_EMAIL_HOME_CAPTAINS_MON: true,
+            AUTO_NUDGE_TUE: true,
             AUTO_SEND_CLUB_THU: true,
             AUTO_NUDGE_WED: true,
             AUTO_TIDWORTH_THU: true,
@@ -2745,6 +3081,7 @@
       document.getElementById("clubEmailInput").addEventListener("input", function (e) { if (state.adminSettings) { state.adminSettings.CLUB_TEAS_EMAIL = e.target.value; renderClubEmail(); renderSaturday(); } });
       document.getElementById("coordEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.COORDINATOR_EMAIL = e.target.value; });
       document.getElementById("optAutoHomeMon").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_EMAIL_HOME_CAPTAINS_MON = e.target.checked; });
+      document.getElementById("optAutoNudgeTue").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_TUE = e.target.checked; });
       document.getElementById("optAutoClub").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_SEND_CLUB_THU = e.target.checked; });
       document.getElementById("optLockAfter").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.LOCK_AFTER_CLUB_EMAIL = e.target.checked; });
       document.getElementById("optAutoNudge").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_WED = e.target.checked; });
@@ -2993,6 +3330,9 @@
 
       document.getElementById("mOppEmail").addEventListener("input", function (e) {
         state.modalDraft.awayEmail = e.target.value;
+        state.modalDraft.awayEmailPrefilled = false;
+        var hint = document.getElementById("mOppEmailPrefillHint");
+        if (hint) hint.classList.add("hidden");
         var fx = state.fixtures.find(function (f) { return f.fixtureId === state.modalFixtureId; });
         if (fx) renderOppPreview(fx);
       });
@@ -3146,9 +3486,14 @@
       /* ---------- Boot ---------- */
       function boot() {
         var hash = window.location.hash || "";
+        var teamMatch = hash.match(/^#team=([a-f0-9]{16,64})$/i);
+        if (teamMatch) {
+          loadTeamPortal(teamMatch[1].toLowerCase());
+          return;
+        }
         var rsvpMatch = hash.match(/^#rsvp=([a-f0-9]{16,64})$/i);
         if (rsvpMatch) {
-          loadPublicRsvp(rsvpMatch[1].toLowerCase());
+          loadPublicRsvp(rsvpMatch[1].toLowerCase(), false);
           return;
         }
 
@@ -3178,6 +3523,7 @@
         }
       }
 
+      window.addEventListener("hashchange", boot);
       boot();
     })();
   </script>

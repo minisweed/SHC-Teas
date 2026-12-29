@@ -7,8 +7,9 @@
  *   - Single-fixture zero-login Captain RSVP links (Home & Away)
  *   - Opposition invite emails (Skew Bridge or Tidworth Oval auto-details)
  *   - Automated weekly triggers:
- *       Mon 08:00 — syncFixturesFromStats (syncs stats.json + emails unconfirmed home captains)
- *       Wed 17:00 — sendWednesdayNudges (unconfirmed home captains + 1 polite away reminder)
+ *       Mon 08:00 — syncFixturesFromStats (syncs stats.json + emails unconfirmed home & derby captains)
+ *       Tue 12:00 — sendTuesdayCaptainNudge (gentle reminder before the 5pm Tuesday deadline)
+ *       Wed 17:00 — sendWednesdayNudges (unconfirmed SHC captains + 1 polite away reminder)
  *       Thu 09:00 — sendThursdayTidworthGuides (info-only guide to Tidworth home captains)
  *       Thu 18:00 — sendThursdayClubTeasEmail (Skew Bridge vs Tidworth split to club email)
  *
@@ -31,7 +32,7 @@ var FIXTURE_HEADERS = [
   "homeToken", "awayToken", "locked", "clubEmailSentAt", "updatedAt", "homeRequestSentAt"
 ];
 
-var CONTACT_HEADERS = ["type", "teamName", "email", "updatedAt", "contactName", "phone"];
+var CONTACT_HEADERS = ["type", "teamName", "email", "updatedAt", "contactName", "phone", "teamToken"];
 var AUDIT_HEADERS = ["timestamp", "actor", "action", "detail"];
 
 var DEFAULT_SKEW_BRIDGE_INFO = "Salisbury & South Wilts Sports Club, Skewbridge, Wilton Road, Salisbury SP2 9NY. Parking and changing facilities are both available on-site, close to the pitch.";
@@ -44,6 +45,7 @@ var DEFAULT_SIGN_OFF = "Salisbury Hockey Club";
 var DEFAULT_SETTINGS = [
   ["CLUB_TEAS_EMAIL", ""],
   ["AUTO_EMAIL_HOME_CAPTAINS_MON", "TRUE"],
+  ["AUTO_NUDGE_TUE", "TRUE"],
   ["AUTO_SEND_CLUB_THU", "TRUE"],
   ["AUTO_NUDGE_WED", "TRUE"],
   ["AUTO_TIDWORTH_THU", "TRUE"],
@@ -100,13 +102,19 @@ function initialSetup() {
   }
 
   installWeeklyTriggers_();
-  syncFixturesFromStats();
+  syncFixturesFromStats(true);
   logAudit_("system", "initialSetup", "Sheets created and weekly triggers installed");
+}
+
+function installTriggers() {
+  installWeeklyTriggers_();
+  logAudit_("system", "installTriggers", "Weekly triggers refreshed");
 }
 
 function installWeeklyTriggers_() {
   var managed = {
     "syncFixturesFromStats": true,
+    "sendTuesdayCaptainNudge": true,
     "sendWednesdayNudges": true,
     "sendThursdayTidworthGuides": true,
     "sendThursdayClubTeasEmail": true
@@ -121,6 +129,8 @@ function installWeeklyTriggers_() {
   var tz = "Europe/London";
   ScriptApp.newTrigger("syncFixturesFromStats")
     .timeBased().onWeekDay(ScriptApp.WeekDay.MONDAY).atHour(8).inTimezone(tz).create();
+  ScriptApp.newTrigger("sendTuesdayCaptainNudge")
+    .timeBased().onWeekDay(ScriptApp.WeekDay.TUESDAY).atHour(12).inTimezone(tz).create();
   ScriptApp.newTrigger("sendWednesdayNudges")
     .timeBased().onWeekDay(ScriptApp.WeekDay.WEDNESDAY).atHour(17).inTimezone(tz).create();
   ScriptApp.newTrigger("sendThursdayTidworthGuides")
@@ -707,10 +717,15 @@ function normalizeTeamKey_(name) {
 
 function ensureContactHeaders_(sheet) {
   if (sheet.getLastRow() >= 1 && sheet.getRange) {
-    var col5 = String(sheet.getRange(1, 5).getValue() || "").trim();
-    if (!col5) {
-      sheet.getRange(1, 5, 1, 2).setValues([["contactName", "phone"]]);
+    if (sheet.getMaxColumns && sheet.getMaxColumns() < CONTACT_HEADERS.length) {
+      sheet.insertColumnsAfter(sheet.getMaxColumns(), CONTACT_HEADERS.length - sheet.getMaxColumns());
     }
+    var col5 = String(sheet.getRange(1, 5).getValue() || "").trim();
+    var col6 = String(sheet.getRange(1, 6).getValue() || "").trim();
+    var col7 = String(sheet.getRange(1, 7).getValue() || "").trim();
+    if (!col5) sheet.getRange(1, 5).setValue("contactName");
+    if (!col6) sheet.getRange(1, 6).setValue("phone");
+    if (!col7) sheet.getRange(1, 7).setValue("teamToken");
   }
 }
 
@@ -730,19 +745,42 @@ function readContacts_() {
     var rawPhone = (dispRows && dispRows[i] && dispRows[i][5] !== undefined && String(dispRows[i][5]).trim() !== "")
       ? String(dispRows[i][5]).trim()
       : String(rows[i][5] || "").trim();
+    var teamToken = String(rows[i][6] || "").trim();
     if (!teamName) continue;
-    if (type === "home_captain" ? (email || contactName || rawPhone) : email) {
+    if (type === "home_captain" ? (email || contactName || rawPhone || teamToken) : email) {
       out.push({
         type: type,
         teamName: teamName,
         email: email,
         updatedAt: isDateObj_(rows[i][3]) ? rows[i][3].toISOString() : String(rows[i][3] || ""),
         contactName: contactName,
-        phone: rawPhone
+        phone: rawPhone,
+        teamToken: teamToken
       });
     }
   }
   return out;
+}
+
+function ensureTeamTokens_() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = ensureSheet_(ss, SHEET_CONTACTS, CONTACT_HEADERS);
+  ensureContactHeaders_(sheet);
+  var rows = sheet.getDataRange().getValues();
+  var changed = false;
+  for (var i = 1; i < rows.length; i++) {
+    var type = String(rows[i][0] || "").trim();
+    var teamName = String(rows[i][1] || "").trim();
+    var existingTok = String(rows[i][6] || "").trim();
+    if (type === "home_captain" && teamName && !existingTok) {
+      var tok = generateToken_();
+      var cell = sheet.getRange(i + 1, 7);
+      if (cell && cell.setNumberFormat) cell.setNumberFormat("@");
+      cell.setValue(tok);
+      changed = true;
+    }
+  }
+  return changed;
 }
 
 function getHomeCaptainContact_(teamName) {
@@ -756,7 +794,8 @@ function getHomeCaptainContact_(teamName) {
         teamName: c.teamName,
         contactName: String(c.contactName || "").trim(),
         phone: String(c.phone || "").trim(),
-        email: isValidEmail_(c.email) ? String(c.email).trim().toLowerCase() : ""
+        email: isValidEmail_(c.email) ? String(c.email).trim().toLowerCase() : "",
+        teamToken: String(c.teamToken || "").trim()
       };
     }
   }
@@ -766,6 +805,69 @@ function getHomeCaptainContact_(teamName) {
 function getHomeCaptainEmail_(teamName) {
   var cap = getHomeCaptainContact_(teamName);
   return (cap && isValidEmail_(cap.email)) ? cap.email : "";
+}
+
+function findTeamByToken_(token) {
+  var clean = String(token || "").trim().toLowerCase();
+  if (!/^[a-f0-9]{16,64}$/.test(clean)) return null;
+  var contacts = readContacts_();
+  for (var i = 0; i < contacts.length; i++) {
+    var c = contacts[i];
+    if (c.type === "home_captain" && c.teamToken && safeEqual_(String(c.teamToken).trim().toLowerCase(), clean)) {
+      return {
+        teamName: c.teamName,
+        teamToken: String(c.teamToken).trim()
+      };
+    }
+  }
+  return null;
+}
+
+function extractClubPrefix_(teamName) {
+  var s = normalizeTeamKey_(teamName);
+  if (!s) return "";
+  var prev;
+  do {
+    prev = s;
+    s = s.replace(/\s+(?:men's|mens|ladies|women's|womens|mixed|vets|dev|development|boys|girls)$/i, "").trim();
+    s = s.replace(/\s+(?:\d+[a-z]?s?|[ivx]+|[a-z])$/i, "").trim();
+  } while (s !== prev && s.length > 0);
+  if (s.length < 4 || s === "salisbury") return "";
+  return s;
+}
+
+function getExactOppositionEmail_(teamName, contactsOpt) {
+  var target = normalizeTeamKey_(teamName);
+  if (!target) return "";
+  var contacts = contactsOpt || readContacts_();
+  for (var i = 0; i < contacts.length; i++) {
+    var c = contacts[i];
+    if (c.type === "opposition" && normalizeTeamKey_(c.teamName) === target && isValidEmail_(c.email)) {
+      return String(c.email).trim().toLowerCase();
+    }
+  }
+  return "";
+}
+
+function getSameClubOppositionContacts_(teamName, contactsOpt) {
+  var prefix = extractClubPrefix_(teamName);
+  if (!prefix) return [];
+  var target = normalizeTeamKey_(teamName);
+  var contacts = contactsOpt || readContacts_();
+  var out = [];
+  var seen = {};
+  for (var i = 0; i < contacts.length; i++) {
+    var c = contacts[i];
+    if (c.type !== "opposition" || !isValidEmail_(c.email)) continue;
+    var ck = normalizeTeamKey_(c.teamName);
+    if (!ck || ck === target || seen[ck]) continue;
+    if (extractClubPrefix_(c.teamName) === prefix) {
+      seen[ck] = true;
+      out.push({ teamName: c.teamName, email: String(c.email).trim().toLowerCase() });
+      if (out.length >= 4) break;
+    }
+  }
+  return out;
 }
 
 function upsertContact_(type, teamName, email) {
@@ -783,10 +885,26 @@ function upsertContact_(type, teamName, email) {
     if (String(rows[i][0] || "") === cleanType &&
         normalizeTeamKey_(rows[i][1]) === targetKey) {
       sheet.getRange(i + 1, 3, 1, 2).setValues([[safeCell_(cleanEmail), formatIsoNow_()]]);
+      if (cleanType === "home_captain" && !String(rows[i][6] || "").trim()) {
+        var tokCell = sheet.getRange(i + 1, 7);
+        if (tokCell && tokCell.setNumberFormat) tokCell.setNumberFormat("@");
+        tokCell.setValue(generateToken_());
+      }
       return;
     }
   }
-  sheet.appendRow([cleanType, safeCell_(cleanTeam), safeCell_(cleanEmail), formatIsoNow_(), "", ""]);
+  var nextRow = sheet.getLastRow() + 1;
+  if (sheet.getMaxRows && nextRow > sheet.getMaxRows()) {
+    sheet.insertRowAfter(sheet.getMaxRows());
+  }
+  var newTok = cleanType === "home_captain" ? generateToken_() : "";
+  if (newTok) {
+    var ntCell = sheet.getRange(nextRow, 7);
+    if (ntCell && ntCell.setNumberFormat) ntCell.setNumberFormat("@");
+  }
+  sheet.getRange(nextRow, 1, 1, CONTACT_HEADERS.length).setValues([[
+    cleanType, safeCell_(cleanTeam), safeCell_(cleanEmail), formatIsoNow_(), "", "", newTok
+  ]]);
 }
 
 function logAudit_(actor, action, detail) {
@@ -858,11 +976,13 @@ function buildDashboardPayload_() {
 function buildAdminPayload_() {
   var base = buildDashboardPayload_();
   var settings = getSettings_();
+  ensureTeamTokens_();
   var allContacts = readContacts_();
   var admSettings = {
     CLUB_TEAS_EMAIL: settings.CLUB_TEAS_EMAIL || "",
     COORDINATOR_EMAIL: settings.COORDINATOR_EMAIL || "",
     AUTO_EMAIL_HOME_CAPTAINS_MON: toBool_(settings.AUTO_EMAIL_HOME_CAPTAINS_MON),
+    AUTO_NUDGE_TUE: toBool_(settings.AUTO_NUDGE_TUE),
     AUTO_SEND_CLUB_THU: toBool_(settings.AUTO_SEND_CLUB_THU),
     AUTO_NUDGE_WED: toBool_(settings.AUTO_NUDGE_WED),
     AUTO_TIDWORTH_THU: toBool_(settings.AUTO_TIDWORTH_THU),
@@ -878,7 +998,7 @@ function buildAdminPayload_() {
 
 /**
  * Safe single-fixture payload for public #rsvp=<token> links.
- * NEVER exposes other fixtures, umpires, club email, captain email, or the opposite side's token.
+ * NEVER exposes other fixtures, umpires, club email, captain email, teamToken, or the opposite side's token.
  */
 function buildRsvpPayload_(match) {
   var fx = match.fixture;
@@ -898,7 +1018,7 @@ function buildRsvpPayload_(match) {
     venueLabel: fx.venueLabel,
     teasMode: fx.teasMode,
     locked: fx.locked,
-    players: isHome ? fx.homePlayers : (fx.awayPlayers || 12),
+    players: isHome ? fx.homePlayers : (fx.awayConfirmed ? fx.awayPlayers : (fx.awayPlayers || 12)),
     includeUmpires: isHome ? fx.includeUmpires : false,
     diet: {
       veg: isHome ? fx.homeVeg : fx.awayVeg,
@@ -910,13 +1030,85 @@ function buildRsvpPayload_(match) {
     confirmed: isHome ? fx.homeConfirmed : fx.awayConfirmed
   };
   if (isHome) {
+    var contacts = readContacts_();
+    var exactOpp = fx.isDerby ? "" : getExactOppositionEmail_(fx.awayTeam, contacts);
+    var effectiveAwayEmail = fx.isDerby ? "" : (fx.awayEmail || exactOpp || "");
     out.keyHolder = fx.venue === "tidworth" ? fx.keyHolder : "";
-    out.awayEmail = fx.awayEmail;
+    out.awayEmail = effectiveAwayEmail;
+    out.awayEmailPrefilled = Boolean(!fx.isDerby && !fx.awayEmail && exactOpp);
+    out.sameClubContacts = (!fx.isDerby && !effectiveAwayEmail) ? getSameClubOppositionContacts_(fx.awayTeam, contacts) : [];
     out.awayInviteSentAt = fx.inviteSentAt;
     out.awayConfirmed = fx.awayConfirmed;
+    out.awayPlayers = awayTotal_(fx);
+    out.awayDietText = fx.awayConfirmed ? dietShortText_({
+      veg: clampInt_(fx.awayVeg, 0, 30, 0),
+      vegan: clampInt_(fx.awayVegan, 0, 30, 0),
+      gf: clampInt_(fx.awayGf, 0, 30, 0),
+      df: clampInt_(fx.awayDf, 0, 30, 0),
+      notes: String(fx.awayNotes || "").trim()
+    }) : "";
+    out.awayNotes = fx.awayConfirmed ? String(fx.awayNotes || "") : "";
     out.hasCaptainEmail = Boolean(getHomeCaptainEmail_(fx.homeTeam));
   }
   return out;
+}
+
+/**
+ * Safe single-team permanent portal payload for public #team=<teamToken> links.
+ * NEVER exposes club/coordinator emails, captain contact details, or other teams' fixtures.
+ */
+function handleGetTeamPortal_(token) {
+  var team = findTeamByToken_(token);
+  if (!team) {
+    return { ok: false, error: "Team link not recognised. Ask your club coordinator for your team\u2019s link." };
+  }
+  var today = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
+  var teamKey = normalizeTeamKey_(team.teamName);
+  var matches = [];
+  readAllFixtures_().forEach(function (entry) {
+    var fx = entry.fixture;
+    if (!fx.matchdayDate || fx.matchdayDate < today) return;
+    if (normalizeTeamKey_(fx.homeTeam) === teamKey) {
+      matches.push({ rowIndex: entry.rowIndex, fixture: fx, side: "home" });
+    } else if (fx.isDerby && normalizeTeamKey_(fx.awayTeam) === teamKey) {
+      matches.push({ rowIndex: entry.rowIndex, fixture: fx, side: "away" });
+    }
+  });
+  matches.sort(function (a, b) {
+    var cmp = a.fixture.matchdayDate.localeCompare(b.fixture.matchdayDate);
+    if (cmp !== 0) return cmp;
+    return a.fixture.time.localeCompare(b.fixture.time);
+  });
+
+  var upcoming = matches.slice(0, 8).map(function (m) {
+    var fx = m.fixture;
+    var isHome = m.side === "home";
+    return {
+      fixtureId: fx.fixtureId,
+      matchdayDate: fx.matchdayDate,
+      matchdayLabel: fx.matchdayLabel,
+      time: fx.time,
+      homeTeam: fx.homeTeam,
+      awayTeam: fx.awayTeam,
+      venue: fx.venue,
+      venueLabel: fx.venueLabel,
+      side: m.side,
+      token: isHome ? fx.homeToken : fx.awayToken,
+      confirmed: isHome ? fx.homeConfirmed : fx.awayConfirmed,
+      awayConfirmed: fx.awayConfirmed,
+      locked: fx.locked,
+      isDerby: fx.isDerby
+    };
+  });
+
+  var active = matches.length ? matches[0] : null;
+  return {
+    ok: true,
+    teamName: team.teamName,
+    upcoming: upcoming,
+    activeRsvp: active ? buildRsvpPayload_(active) : null,
+    activeToken: active ? (active.side === "home" ? active.fixture.homeToken : active.fixture.awayToken) : ""
+  };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -938,6 +1130,10 @@ function doGet(e) {
       return jsonResponse_({ ok: false, error: "Invalid or expired RSVP link." });
     }
     return jsonResponse_({ ok: true, rsvp: buildRsvpPayload_(match) });
+  }
+
+  if (action === "team") {
+    return jsonResponse_(handleGetTeamPortal_(params.token));
   }
 
   return jsonResponse_({ ok: false, error: "Unknown action." });
@@ -1252,7 +1448,7 @@ function handleSaveSettings_(s) {
     }
     updates.COORDINATOR_EMAIL = cem;
   }
-  ["AUTO_EMAIL_HOME_CAPTAINS_MON", "AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL"].forEach(function (k) {
+  ["AUTO_EMAIL_HOME_CAPTAINS_MON", "AUTO_NUDGE_TUE", "AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL"].forEach(function (k) {
     if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
   });
   if (s.INVITE_EXTRA_INFO !== undefined) {
@@ -1311,10 +1507,14 @@ function handleSaveCaptains_(captains) {
   ensureContactHeaders_(sheet);
   var rows = sheet.getDataRange().getValues();
   var existingRowByKey = {};
+  var existingTokByKey = {};
   for (var r = 1; r < rows.length; r++) {
     if (String(rows[r][0] || "") === "home_captain") {
       var rk = normalizeTeamKey_(rows[r][1]);
-      if (rk) existingRowByKey[rk] = r + 1;
+      if (rk) {
+        existingRowByKey[rk] = r + 1;
+        existingTokByKey[rk] = String(rows[r][6] || "").trim();
+      }
     }
   }
 
@@ -1328,14 +1528,18 @@ function handleSaveCaptains_(captains) {
     var rowIndex = existingRowByKey[entry.key];
     var hasAny = Boolean(entry.email || entry.contactName || entry.phone);
     if (hasAny) {
+      var teamToken = existingTokByKey[entry.key] || generateToken_();
       if (rowIndex) {
         var phoneCell = sheet.getRange(rowIndex, 6);
         if (phoneCell && phoneCell.setNumberFormat) phoneCell.setNumberFormat("@");
-        sheet.getRange(rowIndex, 3, 1, 4).setValues([[
+        var tokCell = sheet.getRange(rowIndex, 7);
+        if (tokCell && tokCell.setNumberFormat) tokCell.setNumberFormat("@");
+        sheet.getRange(rowIndex, 3, 1, 5).setValues([[
           safeCell_(entry.email),
           nowIso,
           safeCell_(entry.contactName),
-          safeCell_(entry.phone)
+          safeCell_(entry.phone),
+          teamToken
         ]]);
       } else {
         var nextRow = sheet.getLastRow() + 1;
@@ -1344,13 +1548,16 @@ function handleSaveCaptains_(captains) {
         }
         var newPhoneCell = sheet.getRange(nextRow, 6);
         if (newPhoneCell && newPhoneCell.setNumberFormat) newPhoneCell.setNumberFormat("@");
-        sheet.getRange(nextRow, 1, 1, 6).setValues([[
+        var newTokCell = sheet.getRange(nextRow, 7);
+        if (newTokCell && newTokCell.setNumberFormat) newTokCell.setNumberFormat("@");
+        sheet.getRange(nextRow, 1, 1, 7).setValues([[
           "home_captain",
           safeCell_(entry.teamName),
           safeCell_(entry.email),
           nowIso,
           safeCell_(entry.contactName),
-          safeCell_(entry.phone)
+          safeCell_(entry.phone),
+          teamToken
         ]]);
       }
       updatedCount++;
@@ -1509,6 +1716,7 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
   }
 
   dayEntries.sort(function (a, b) { return a.fixture.time.localeCompare(b.fixture.time); });
+  ensureTeamTokens_();
   var settings = getSettings_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
@@ -1519,30 +1727,68 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
 
   dayEntries.forEach(function (entry) {
     var fx = entry.fixture;
+    var fxChanged = false;
+    var stamp = formatShortUkTimestamp_();
+
     if (fx.homeConfirmed) {
       skippedConfirmed++;
-      return;
-    }
-    if (actor === "trigger" && fx.homeRequestSentAt) {
+    } else if (actor === "trigger" && fx.homeRequestSentAt) {
       skippedAlreadySent++;
-      return;
+    } else {
+      var cap = getHomeCaptainContact_(fx.homeTeam);
+      if (!cap || !isValidEmail_(cap.email)) {
+        missingEmail.push(fx.homeTeam);
+      } else {
+        var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
+        sendHomeCaptainRequestEmail_(
+          fx,
+          cap.email,
+          cap.contactName,
+          siteUrl + "/#rsvp=" + fx.homeToken,
+          replyTo,
+          "monday",
+          "home",
+          homeTeamUrl
+        );
+        fx.homeRequestSentAt = stamp;
+        fxChanged = true;
+        sent++;
+      }
     }
-    var cap = getHomeCaptainContact_(fx.homeTeam);
-    if (!cap || !isValidEmail_(cap.email)) {
-      missingEmail.push(fx.homeTeam);
-      return;
+
+    if (fx.isDerby) {
+      if (fx.awayConfirmed) {
+        skippedConfirmed++;
+      } else if (actor === "trigger" && fx.inviteSentAt) {
+        skippedAlreadySent++;
+      } else {
+        var awayCap = getHomeCaptainContact_(fx.awayTeam);
+        if (!awayCap || !isValidEmail_(awayCap.email)) {
+          missingEmail.push(fx.awayTeam + " (derby)");
+        } else {
+          var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+          sendHomeCaptainRequestEmail_(
+            fx,
+            awayCap.email,
+            awayCap.contactName,
+            siteUrl + "/#rsvp=" + fx.awayToken,
+            replyTo,
+            "monday",
+            "away",
+            awayTeamUrl
+          );
+          // Never store an SHC captain email in fx.awayEmail (visible to shared Club PIN users).
+          fx.inviteSentAt = stamp;
+          fx.inviteCount = (fx.inviteCount || 0) + 1;
+          fxChanged = true;
+          sent++;
+        }
+      }
     }
-    sendHomeCaptainRequestEmail_(
-      fx,
-      cap.email,
-      cap.contactName,
-      siteUrl + "/#rsvp=" + fx.homeToken,
-      replyTo,
-      false
-    );
-    fx.homeRequestSentAt = formatShortUkTimestamp_();
-    updateFixtureRow_(entry.rowIndex, fx);
-    sent++;
+
+    if (fxChanged) {
+      updateFixtureRow_(entry.rowIndex, fx);
+    }
   });
 
   logAudit_(
@@ -1557,11 +1803,11 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
     var payload = buildAdminPayload_();
     var parts = [];
     if (sent > 0) {
-      parts.push("Emailed " + sent + " home captain" + (sent === 1 ? "" : "s"));
+      parts.push("Emailed " + sent + " captain request" + (sent === 1 ? "" : "s"));
     } else if (missingEmail.length) {
       parts.push("No emails sent");
     } else {
-      parts.push("All home teams are already confirmed");
+      parts.push("All teams are already confirmed");
     }
     if (skippedConfirmed > 0 && sent > 0) {
       parts.push("skipped " + skippedConfirmed + " already confirmed");
@@ -1593,6 +1839,7 @@ function handleSendSingleHomeCaptainRequest_(fixtureId, isAdmin) {
   if (fx.locked) {
     return { ok: false, error: "This matchday is locked." };
   }
+  ensureTeamTokens_();
   var cap = getHomeCaptainContact_(fx.homeTeam);
   if (!cap || !isValidEmail_(cap.email)) {
     return { ok: false, error: "No captain email is assigned for " + fx.homeTeam + " yet. Add one in Admin settings." };
@@ -1601,7 +1848,8 @@ function handleSendSingleHomeCaptainRequest_(fixtureId, isAdmin) {
   var settings = getSettings_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
-  var isReminder = Boolean(fx.homeRequestSentAt);
+  var mode = fx.homeRequestSentAt ? "wednesday" : "monday";
+  var teamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
 
   sendHomeCaptainRequestEmail_(
     fx,
@@ -1609,7 +1857,9 @@ function handleSendSingleHomeCaptainRequest_(fixtureId, isAdmin) {
     cap.contactName,
     siteUrl + "/#rsvp=" + fx.homeToken,
     replyTo,
-    isReminder
+    mode,
+    "home",
+    teamUrl
   );
   fx.homeRequestSentAt = formatShortUkTimestamp_();
   updateFixtureRow_(entry.rowIndex, fx);
@@ -1641,6 +1891,7 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ensureSheet_(ss, SHEET_FIXTURES, FIXTURE_HEADERS);
   var existingList = readAllFixtures_();
+  var allContacts = readContacts_();
   var rawRows = sheet.getDataRange().getValues();
   var needsFormatByRow = {};
   for (var r = 1; r < rawRows.length; r++) {
@@ -1664,6 +1915,7 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
     var sec = g.section === "women" ? "women" : "men";
     var homeName = formatShcTeam(g.homeTeam, sec);
     var awayName = g.awayUs ? formatShcTeam(g.awayTeam, sec) : cleanStr_(g.awayTeam, 80);
+    var isDerby = Boolean(g.homeUs && g.awayUs);
     var rawVenue = String(g.venue || "");
     var isTidworth = rawVenue.toLowerCase().indexOf("tidworth") !== -1;
     var venue = isTidworth ? "tidworth" : "skew_bridge";
@@ -1684,6 +1936,13 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
         fx.teasMode = teasMode;
         changed = true;
       }
+      if (!fx.isDerby && !fx.awayEmail && !fx.inviteSentAt && !fx.awayConfirmed) {
+        var prefill = getExactOppositionEmail_(fx.awayTeam, allContacts);
+        if (prefill) {
+          fx.awayEmail = prefill;
+          changed = true;
+        }
+      }
       if (changed) {
         updateFixtureRow_(entry.rowIndex, fx);
         updated++;
@@ -1697,7 +1956,7 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
         section: sec,
         homeTeam: homeName,
         awayTeam: awayName,
-        isDerby: Boolean(g.homeUs && g.awayUs),
+        isDerby: isDerby,
         division: cleanStr_(g.division, 120),
         venue: venue,
         venueLabel: venueLabel,
@@ -1709,7 +1968,7 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
         awayPlayers: 0,
         awayVeg: 0, awayVegan: 0, awayGf: 0, awayDf: 0, awayNotes: "",
         awayConfirmed: false,
-        awayEmail: "",
+        awayEmail: isDerby ? "" : getExactOppositionEmail_(awayName, allContacts),
         inviteSentAt: "",
         inviteCount: 0,
         autoRemind: true,
@@ -1781,12 +2040,59 @@ function sendMondayHomeCaptainRequests() {
   return handleSendHomeCaptainRequests_(nextDate, "trigger");
 }
 
+function sendTuesdayCaptainNudge() {
+  var settings = getSettings_();
+  if (!toBool_(settings.AUTO_NUDGE_TUE)) {
+    return { ok: true, skipped: true, reason: "disabled" };
+  }
+  var nextDate = getThisWeeksMatchdayDate_(6);
+  if (!nextDate) {
+    return { ok: true, skipped: true, reason: "no_fixture_this_week" };
+  }
+
+  ensureTeamTokens_();
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  var homeCapByKey = {};
+  readContacts_().forEach(function (c) {
+    if (c.type === "home_captain") homeCapByKey[normalizeTeamKey_(c.teamName)] = c;
+  });
+  var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
+  var entries = readAllFixtures_().filter(function (e) { return e.fixture.matchdayDate === nextDate && !e.fixture.locked; });
+  var sent = 0;
+
+  entries.forEach(function (entry) {
+    var fx = entry.fixture;
+    if (!fx.homeConfirmed) {
+      var cap = homeCapByKey[normalizeTeamKey_(fx.homeTeam)];
+      var capEmail = (cap && isValidEmail_(cap.email)) ? String(cap.email).trim().toLowerCase() : "";
+      if (capEmail) {
+        var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
+        sendHomeCaptainRequestEmail_(fx, capEmail, cap.contactName || "", siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "tuesday", "home", homeTeamUrl);
+        sent++;
+      }
+    }
+    if (fx.isDerby && !fx.awayConfirmed) {
+      var awayCap = homeCapByKey[normalizeTeamKey_(fx.awayTeam)];
+      var awayEmail = (awayCap && isValidEmail_(awayCap.email)) ? String(awayCap.email).trim().toLowerCase() : "";
+      if (awayEmail) {
+        var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+        sendHomeCaptainRequestEmail_(fx, awayEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "tuesday", "away", awayTeamUrl);
+        sent++;
+      }
+    }
+  });
+
+  logAudit_("system", "sendTuesdayCaptainNudge", nextDate + ": sent " + sent);
+  return { ok: true, sent: sent };
+}
+
 function sendWednesdayNudges() {
   var settings = getSettings_();
   if (!toBool_(settings.AUTO_NUDGE_WED)) return;
   var nextDate = getThisWeeksMatchdayDate_(6);
   if (!nextDate) return;
 
+  ensureTeamTokens_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var contacts = readContacts_();
   var homeCapByKey = {};
@@ -1803,19 +2109,30 @@ function sendWednesdayNudges() {
     var cap = homeCapByKey[normalizeTeamKey_(fx.homeTeam)];
     var capEmail = (cap && isValidEmail_(cap.email)) ? String(cap.email).trim().toLowerCase() : "";
     var capName = cap ? String(cap.contactName || "").trim() : "";
+    var homeTeamUrl = (cap && cap.teamToken) ? (siteUrl + "/#team=" + cap.teamToken) : "";
     var fxReplyTo = capEmail ? capEmail : replyTo;
     if (!fx.homeConfirmed) {
       pendingSummary.push(fx.time + " " + fx.homeTeam + " (home unconfirmed)");
       if (capEmail) {
-        sendHomeCaptainRequestEmail_(fx, capEmail, capName, siteUrl + "/#rsvp=" + fx.homeToken, replyTo, true);
+        sendHomeCaptainRequestEmail_(fx, capEmail, capName, siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "wednesday", "home", homeTeamUrl);
       }
     }
     if (!fx.awayConfirmed) {
-      pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.awayEmail ? " (away invited)" : " (away not invited)"));
-      if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
-        sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
-        fx.reminderSentAt = formatShortUkTimestamp_();
-        updateFixtureRow_(entry.rowIndex, fx);
+      if (fx.isDerby) {
+        pendingSummary.push(fx.time + " " + fx.awayTeam + " (SHC derby away unconfirmed)");
+        var awayCap = homeCapByKey[normalizeTeamKey_(fx.awayTeam)];
+        var awayCapEmail = (awayCap && isValidEmail_(awayCap.email)) ? String(awayCap.email).trim().toLowerCase() : "";
+        if (awayCapEmail) {
+          var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+          sendHomeCaptainRequestEmail_(fx, awayCapEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "wednesday", "away", awayTeamUrl);
+        }
+      } else {
+        pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.awayEmail ? " (away invited)" : " (away not invited)"));
+        if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && isValidEmail_(fx.awayEmail)) {
+          sendBrandedOppositionEmail_(fx, fx.awayEmail, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
+          fx.reminderSentAt = formatShortUkTimestamp_();
+          updateFixtureRow_(entry.rowIndex, fx);
+        }
       }
     }
   });
@@ -2029,6 +2346,7 @@ function sendAwayRsvpCaptainNotice_(fx, capEmail) {
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var homeUrl = siteUrl + "/#rsvp=" + fx.homeToken;
   var awayTot = awayTotal_(fx);
+  var awayLabel = awayTot === 0 ? "0 teas (not staying)" : (awayTot + " teas");
   var tot = homeTotal_(fx) + awayTot;
   var awayDiet = dietShortText_({
     veg: clampInt_(fx.awayVeg, 0, 30, 0),
@@ -2037,44 +2355,47 @@ function sendAwayRsvpCaptainNotice_(fx, capEmail) {
     df: clampInt_(fx.awayDf, 0, 30, 0),
     notes: String(fx.awayNotes || "").trim()
   });
+  var replyEmail = fx.isDerby ? getHomeCaptainEmail_(fx.awayTeam) : (isValidEmail_(fx.awayEmail) ? String(fx.awayEmail).trim().toLowerCase() : "");
 
-  var subject = "Teas RSVP received: " + fx.awayTeam + " (" + awayTot + " teas) \u2014 " + fx.homeTeam + ", " + formatShortDate_(fx.matchdayDate);
+  var subject = "Teas RSVP received: " + fx.awayTeam + " (" + awayLabel + ") \u2014 " + fx.homeTeam + ", " + formatShortDate_(fx.matchdayDate);
   var bodyHtml =
     '<p style="margin:0 0 12px;">Hi captain,</p>' +
     '<p style="margin:0 0 14px;"><strong>' + escapeHtml_(fx.awayTeam) + '</strong> have just confirmed their teas for <strong>' +
       escapeHtml_(fx.homeTeam + " v " + fx.awayTeam) + '</strong> on ' + escapeHtml_(fx.matchdayLabel) + ' (' + escapeHtml_(fx.time) + ').</p>' +
     '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:14px 16px;margin:0 0 16px;font-size:13px;color:#4c4346;">' +
-      '<div><strong>Opposition teas:</strong> ' + awayTot + '</div>' +
+      '<div><strong>Opposition teas:</strong> ' + escapeHtml_(awayLabel) + '</div>' +
       '<div style="margin-top:4px;"><strong>Dietary / notes:</strong> ' + escapeHtml_(awayDiet) + '</div>' +
       '<div style="margin-top:4px;"><strong>Combined match total:</strong> ' + tot + ' teas</div>' +
     '</div>' +
     '<div style="text-align:center;margin:18px 0 8px;">' +
       '<a href="' + escapeHtml_(homeUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Open Home Captain Link &rarr;</a>' +
     '</div>' +
-    (isValidEmail_(fx.awayEmail)
+    (replyEmail
       ? '<p style="text-align:center;font-size:12px;color:#6e6265;margin:8px 0 0;">Reply to this email to message ' + escapeHtml_(fx.awayTeam) + ' directly.</p>'
       : '');
 
   var plain = "Hi captain,\n\n" +
     fx.awayTeam + " have confirmed their teas for " + fx.homeTeam + " v " + fx.awayTeam +
     " on " + fx.matchdayLabel + " (" + fx.time + ").\n\n" +
-    "Opposition teas: " + awayTot + "\n" +
+    "Opposition teas: " + awayLabel + "\n" +
     "Dietary / notes: " + awayDiet + "\n" +
     "Combined match total: " + tot + " teas\n\n" +
     "Open Home Captain Link: " + homeUrl + "\n" +
-    (isValidEmail_(fx.awayEmail) ? "\nReply to this email to message " + fx.awayTeam + " directly.\n" : "");
+    (replyEmail ? "\nReply to this email to message " + fx.awayTeam + " directly.\n" : "");
 
   var opts = {
     htmlBody: emailWrapper_("Salisbury Hockey Club", "Opposition Teas Confirmed", bodyHtml),
     name: "Salisbury Hockey Club \u2014 Matchday Teas"
   };
-  if (isValidEmail_(fx.awayEmail)) {
-    opts.replyTo = String(fx.awayEmail).trim().toLowerCase();
+  if (replyEmail) {
+    opts.replyTo = replyEmail;
   }
   MailApp.sendEmail(capEmail, subject, plain, opts);
 }
 
-function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, isReminder) {
+function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, reminderMode, side, teamUrl) {
+  var isDerbyAway = side === "away";
+  var targetTeam = isDerbyAway ? fx.awayTeam : fx.homeTeam;
   var cleanName = String(capName || "").trim();
   var firstName = cleanName ? cleanName.split(/\s+/)[0] : "";
   var greeting = firstName ? ("Hi " + firstName + ",") : "Hi captain,";
@@ -2085,16 +2406,61 @@ function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, i
     ? "Tidworth Oval (picnic teas collected from Clarendon Social Club, SP9 7QA)"
     : "Skew Bridge Clubhouse (SP2 9NY)";
 
-  var subject = isReminder
-    ? ("Quick reminder: " + fx.homeTeam + " teas (" + shortD + " " + fx.time + ")")
-    : ("Home teas needed: " + fx.homeTeam + " v " + fx.awayTeam + " (" + shortD + " " + fx.time + ")");
-  var heading = isReminder ? "Quick Teas Reminder" : "Home Team Teas Request";
-  var introHtml = isReminder
-    ? 'Just a quick reminder to confirm home tea numbers and any dietary requirements for this week\u2019s fixture before the club order goes in.'
-    : 'Please take 10 seconds to confirm home tea numbers and any dietary requirements or allergies for this week\u2019s home fixture.';
-  var introPlain = isReminder
-    ? 'Just a quick reminder to confirm home tea numbers and any dietary requirements for this week\'s fixture before the club order goes in.'
-    : 'Please take 10 seconds to confirm home tea numbers and any dietary requirements or allergies for this week\'s home fixture.';
+  var mode = reminderMode === true ? "wednesday"
+    : (reminderMode === "tuesday" || reminderMode === "wednesday") ? reminderMode
+    : "monday";
+
+  var subject;
+  var heading;
+  var introHtml;
+  var introPlain;
+
+  if (mode === "tuesday") {
+    subject = "Reminder (5pm today): " + targetTeam + " teas (" + shortD + " " + fx.time + ")";
+    heading = "Teas Deadline Today (5pm)";
+    introHtml = isDerbyAway
+      ? 'Today is the 5pm cut-off for matchday teas. Please take 10 seconds to confirm ' + escapeHtml_(targetTeam) + '\u2019s numbers and any dietary notes for this SHC club derby.'
+      : 'Today is the 5pm cut-off for matchday teas. Please take 10 seconds to confirm your home tea numbers and any dietary requirements before the club order goes in.';
+    introPlain = isDerbyAway
+      ? 'Today is the 5pm cut-off for matchday teas. Please take 10 seconds to confirm ' + targetTeam + '\'s numbers and any dietary notes for this SHC club derby.'
+      : 'Today is the 5pm cut-off for matchday teas. Please take 10 seconds to confirm your home tea numbers and any dietary requirements before the club order goes in.';
+  } else if (mode === "wednesday") {
+    subject = "Quick reminder: " + targetTeam + " teas (" + shortD + " " + fx.time + ")";
+    heading = "Quick Teas Reminder";
+    introHtml = isDerbyAway
+      ? 'Just a quick reminder to confirm ' + escapeHtml_(targetTeam) + '\u2019s tea numbers and any dietary requirements for this SHC club derby before the club order goes in.'
+      : 'Just a quick reminder to confirm home tea numbers and any dietary requirements for this week\u2019s fixture before the club order goes in.';
+    introPlain = isDerbyAway
+      ? 'Just a quick reminder to confirm ' + targetTeam + '\'s tea numbers and any dietary requirements for this SHC club derby before the club order goes in.'
+      : 'Just a quick reminder to confirm home tea numbers and any dietary requirements for this week\'s fixture before the club order goes in.';
+  } else if (isDerbyAway) {
+    subject = "Derby teas needed: " + fx.awayTeam + " (v " + fx.homeTeam + ") (" + shortD + " " + fx.time + ")";
+    heading = "SHC Derby Teas Request";
+    introHtml = 'It\u2019s an SHC club derby this week! Please take 10 seconds to confirm <strong>' + escapeHtml_(fx.awayTeam) + '</strong>\u2019s tea numbers and any dietary requirements or allergies.';
+    introPlain = 'It\'s an SHC club derby this week! Please take 10 seconds to confirm ' + fx.awayTeam + '\'s tea numbers and any dietary requirements or allergies.';
+  } else {
+    subject = "Home teas needed: " + fx.homeTeam + " v " + fx.awayTeam + " (" + shortD + " " + fx.time + ")";
+    heading = "Home Team Teas Request";
+    introHtml = 'Please take 10 seconds to confirm home tea numbers and any dietary requirements or allergies for this week\u2019s home fixture.';
+    introPlain = 'Please take 10 seconds to confirm home tea numbers and any dietary requirements or allergies for this week\'s home fixture.';
+  }
+
+  var btnLabel = isDerbyAway ? ("Confirm " + fx.awayTeam + " Teas (10 secs) \u2192") : "Confirm Home Teas (10 secs) \u2192";
+  var noteHtml = isDerbyAway
+    ? '<p style="font-size:12.5px;color:#4c4346;margin:0 0 8px;">No login needed &mdash; this is an SHC club derby, so ' + escapeHtml_(fx.homeTeam) + ' are confirming their own numbers separately.</p>'
+    : '<p style="font-size:12.5px;color:#4c4346;margin:0 0 8px;">No login needed &mdash; confirm your home player count (plus 2 umpires if included) and any dietary notes or allergies.</p>' +
+      '<p style="font-size:12px;color:#6e6265;margin:0;">You can also send the opposition captain their invite straight from that same link.</p>';
+  var notePlain = isDerbyAway
+    ? 'No login needed - this is an SHC club derby, so ' + fx.homeTeam + ' are confirming their own numbers separately.'
+    : 'You can confirm home player numbers (plus 2 umpires if included), add any dietary notes or allergies, and send the opposition captain their invite straight from that same link.';
+
+  var cleanTeamUrl = String(teamUrl || "").trim();
+  var bookmarkHtml = cleanTeamUrl
+    ? '<p style="font-size:12px;color:#6e6265;margin:14px 0 0;padding-top:12px;border-top:1px solid #eae4e1;">Tip: Bookmark your permanent <a href="' + escapeHtml_(cleanTeamUrl) + '" style="color:#6f1a22;font-weight:700;text-decoration:none;">' + escapeHtml_(targetTeam) + ' captain hub</a> so you never need to hunt for emails.</p>'
+    : '';
+  var bookmarkPlain = cleanTeamUrl
+    ? ("\nTip: Bookmark your permanent " + targetTeam + " captain hub so you never need to hunt for emails: " + cleanTeamUrl)
+    : "";
 
   var detailsRows =
     '<tr><td style="padding:4px 10px 4px 0;font-weight:700;color:#4c4346;white-space:nowrap;">Match</td><td style="padding:4px 0;color:#171314;">' + escapeHtml_(fx.homeTeam + ' v ' + fx.awayTeam) + '</td></tr>' +
@@ -2110,10 +2476,10 @@ function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, i
       '<table style="width:100%;border-collapse:collapse;">' + detailsRows + '</table>' +
     '</div>' +
     '<div style="text-align:center;margin:20px 0;">' +
-      '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">Confirm Home Teas (10 secs) &rarr;</a>' +
+      '<a href="' + escapeHtml_(rsvpUrl) + '" style="display:inline-block;background:#6f1a22;color:#ffffff;text-decoration:none;font-weight:700;font-size:14px;padding:12px 26px;border-radius:999px;">' + escapeHtml_(btnLabel) + '</a>' +
     '</div>' +
-    '<p style="font-size:12.5px;color:#4c4346;margin:0 0 8px;">No login needed &mdash; confirm your home player count (plus 2 umpires if included) and any dietary notes or allergies.</p>' +
-    '<p style="font-size:12px;color:#6e6265;margin:0;">You can also send the opposition captain their invite straight from that same link.</p>';
+    noteHtml +
+    bookmarkHtml;
 
   var plain = [
     greeting,
@@ -2126,10 +2492,10 @@ function sendHomeCaptainRequestEmail_(fx, capEmail, capName, rsvpUrl, replyTo, i
     "Venue: " + venueText,
     "Deadline: " + deadlineText,
     "",
-    "Confirm home teas (no login, 10 secs): " + rsvpUrl,
+    (isDerbyAway ? ("Confirm " + fx.awayTeam + " teas (no login, 10 secs): ") : "Confirm home teas (no login, 10 secs): ") + rsvpUrl,
     "",
-    "You can confirm home player numbers (plus 2 umpires if included), add any dietary notes or allergies, and send the opposition captain their invite straight from that same link."
-  ].join("\n");
+    notePlain
+  ].join("\n") + bookmarkPlain;
 
   var opts = {
     htmlBody: emailWrapper_("Salisbury Hockey Club", heading, bodyHtml),

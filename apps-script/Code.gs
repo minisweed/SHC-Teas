@@ -1108,10 +1108,118 @@ function logAudit_(actor, action, detail) {
   try {
     var ss = SpreadsheetApp.getActiveSpreadsheet();
     var sheet = ensureSheet_(ss, SHEET_AUDIT, AUDIT_HEADERS);
-    sheet.appendRow([formatIsoNow_(), safeCell_(cleanStr_(actor, 60)), safeCell_(cleanStr_(action, 60)), safeCell_(cleanStr_(detail, 300))]);
+    sheet.appendRow([formatIsoNow_(), safeCell_(cleanStr_(actor, 60)), safeCell_(cleanStr_(action, 60)), safeCell_(cleanStr_(detail, 400))]);
   } catch (err) {
     Logger.log("Audit log failed: " + err);
   }
+}
+
+function formatAuditStamp_(raw) {
+  if (raw instanceof Date && !isNaN(raw.getTime())) {
+    return Utilities.formatDate(raw, "Europe/London", "EEE dd/MM HH:mm");
+  }
+  var str = String(raw == null ? "" : raw).trim();
+  if (!str) return "";
+  var parsed = new Date(str);
+  if (!isNaN(parsed.getTime()) && /^\d{4}-\d{2}-\d{2}/.test(str)) {
+    return Utilities.formatDate(parsed, "Europe/London", "EEE dd/MM HH:mm");
+  }
+  return str;
+}
+
+function classifyAuditEntry_(actor, action, detail) {
+  var act = String(action || "").trim();
+  var det = String(detail || "");
+  var jobActions = {
+    sendOppositionEmail: true,
+    sendClubEmail: true,
+    sendHomeCaptainRequests: true,
+    sendSingleHomeCaptainRequest: true,
+    sendTuesdayCaptainNudge: true,
+    sendWednesdayNudges: true,
+    sendThursdayTidworthGuides: true,
+    sendThursdayClubTeasEmail: true,
+    sendMondayUninvitedOppAlert: true,
+    clubTeasWatchdog: true,
+    sendTestEmail: true,
+    alert: true,
+    lowQuota: true,
+    syncFixturesFromStats: true,
+    installTriggers: true
+  };
+  var category = "other";
+  if (act === "emailSent" || act === "emailFailed") {
+    category = "email";
+  } else if (jobActions[act]) {
+    category = "job";
+  }
+
+  var status = "info";
+  if (act === "emailFailed" || /\bFAILED\b|failed:\s*\S|failed\s+[1-9]|Sync failed/i.test(det)) {
+    status = "failed";
+  } else if (act === "alert" || act === "lowQuota") {
+    status = "alert";
+  } else if (/\bskipped\b/i.test(det)) {
+    status = "skipped";
+  } else if (
+    act === "emailSent" ||
+    act === "sendClubEmail" ||
+    act === "sendOppositionEmail" ||
+    act === "sendSingleHomeCaptainRequest" ||
+    act === "sendTestEmail" ||
+    /backup send succeeded|verified already sent/i.test(det)
+  ) {
+    status = "sent";
+  }
+  return { category: category, status: status };
+}
+
+function readRecentAuditLogs_(limitOpt) {
+  try {
+    var maxRows = clampInt_(limitOpt, 1, 200, 80);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheet = ss.getSheetByName(SHEET_AUDIT);
+    if (!sheet) return [];
+    var lastRow = sheet.getLastRow();
+    if (lastRow < 2) return [];
+    var startRow = Math.max(2, lastRow - maxRows + 1);
+    var numRows = lastRow - startRow + 1;
+    var vals = sheet.getRange(startRow, 1, numRows, AUDIT_HEADERS.length).getDisplayValues();
+    var out = [];
+    for (var i = vals.length - 1; i >= 0; i--) {
+      var row = vals[i];
+      if (!row || (!String(row[0] || "").trim() && !String(row[2] || "").trim() && !String(row[3] || "").trim())) {
+        continue;
+      }
+      var actor = String(row[1] || "");
+      var action = String(row[2] || "");
+      var detail = String(row[3] || "");
+      var cls = classifyAuditEntry_(actor, action, detail);
+      out.push({
+        timestamp: formatAuditStamp_(row[0]),
+        rawTimestamp: String(row[0] || ""),
+        actor: actor,
+        action: action,
+        detail: detail,
+        category: cls.category,
+        status: cls.status
+      });
+    }
+    return out;
+  } catch (err) {
+    Logger.log("Could not read audit log: " + err);
+    return [];
+  }
+}
+
+function logEmailSend_(action, to, subject, opts, errText) {
+  var o = opts || {};
+  var parts = ["To: " + String(to || "")];
+  if (o.cc) parts.push("CC: " + String(o.cc));
+  if (o.bcc) parts.push("BCC: " + String(o.bcc));
+  if (subject) parts.push(String(subject));
+  if (errText) parts.push("Error: " + String(errText));
+  logAudit_("email", action, parts.join(" | "));
 }
 
 function inviteSettingsView_(settings) {
@@ -1276,6 +1384,7 @@ function sendShcEmail_(to, subject, plain, opts, maxAttemptsOpt) {
         var sendOpts = cloneObj_(baseOpts);
         sendOpts.from = status.effectiveFrom;
         GmailApp.sendEmail(to, subject, plain, sendOpts);
+        logEmailSend_("emailSent", to, subject, baseOpts, "");
         return;
       } catch (err) {
         Logger.log("GmailApp alias send failed (attempt " + attempt + "), falling back to MailApp: " + err);
@@ -1283,6 +1392,7 @@ function sendShcEmail_(to, subject, plain, opts, maxAttemptsOpt) {
     }
     try {
       MailApp.sendEmail(to, subject, plain, baseOpts);
+      logEmailSend_("emailSent", to, subject, baseOpts, "");
       return;
     } catch (err) {
       lastErr = err;
@@ -1293,6 +1403,7 @@ function sendShcEmail_(to, subject, plain, opts, maxAttemptsOpt) {
       sleepMs_(attempt === 1 ? 1000 : 2500);
     }
   }
+  logEmailSend_("emailFailed", to, subject, baseOpts, errMsg_(lastErr));
   throw lastErr;
 }
 
@@ -1373,6 +1484,7 @@ function buildAdminPayload_() {
   base.triggers = getInstalledTriggersSummary_(settings);
   base.remainingEmailQuota = getRemainingEmailQuota_();
   base.senderStatus = getSenderStatus_(settings);
+  base.auditLog = readRecentAuditLogs_(80);
   return base;
 }
 
@@ -1559,6 +1671,19 @@ function doPost(e) {
       return jsonResponse_({ ok: false, error: prevErr });
     }
     return jsonResponse_(handleTestEmail_(body, false));
+  }
+
+  // Read-only recent audit log (strictly requires ADMIN_PIN)
+  if (action === "getAuditLog") {
+    var logErr = adminAuthError_(body.adminPin);
+    if (logErr) {
+      return jsonResponse_({ ok: false, error: logErr });
+    }
+    return jsonResponse_({
+      ok: true,
+      auditLog: readRecentAuditLogs_(80),
+      remainingEmailQuota: getRemainingEmailQuota_()
+    });
   }
 
   var lock = LockService.getScriptLock();

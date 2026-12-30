@@ -600,6 +600,52 @@
       overflow: auto;
     }
 
+    /* Admin Sent Email & Activity Log (minimised by default) */
+    .audit-collapse { overflow: hidden; }
+    .audit-summary {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 14px 20px;
+      cursor: pointer;
+      user-select: none;
+      color: #171314;
+      flex-wrap: wrap;
+    }
+    .audit-summary:hover { background: #faf8f6; }
+    .audit-chevron {
+      display: inline-block;
+      transition: transform 0.16s ease;
+      color: #6f1a22;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .audit-collapse[open] .audit-chevron { transform: rotate(180deg); }
+    .audit-body { padding: 0 20px 18px; border-top: 1px solid #eae4e1; }
+    .audit-list {
+      max-height: 360px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .audit-row {
+      padding: 9px 12px;
+      border: 1px solid #eae4e1;
+      border-radius: 10px;
+      background: #faf8f6;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .audit-time {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px;
+      color: #6e6265;
+      white-space: nowrap;
+    }
+
     @media print {
       body { background: #ffffff !important; }
       .no-print { display: none !important; }
@@ -962,6 +1008,31 @@
             <button id="adminLockDayBtn" type="button" class="btn-soft">Lock Matchday</button>
           </div>
         </div>
+
+        <details id="auditLogDetails" class="card audit-collapse">
+          <summary class="audit-summary">
+            <div style="min-width:0;">
+              <div class="fs-md fw-800 tight t-ink">Sent Email &amp; Activity Log</div>
+              <div class="fs-xs t-mute" style="margin-top:2px;">Minimised by default &mdash; tap to inspect recent emails, trigger runs &amp; failures</div>
+            </div>
+            <div class="row" style="gap:8px;flex-shrink:0;">
+              <span id="auditSummaryBadges" class="row" style="gap:6px;"></span>
+              <span class="audit-chevron" aria-hidden="true">&#9662;</span>
+            </div>
+          </summary>
+          <div class="audit-body stack-sm" style="padding-top:14px;">
+            <div class="row-between" style="gap:8px;flex-wrap:wrap;">
+              <div class="seg-wrap" role="tablist" aria-label="Filter activity log">
+                <button type="button" class="seg-btn active" data-audit-filter="email">Emails</button>
+                <button type="button" class="seg-btn" data-audit-filter="job">Triggers &amp; Alerts</button>
+                <button type="button" class="seg-btn" data-audit-filter="all">All</button>
+              </div>
+              <button id="refreshAuditBtn" type="button" class="btn-soft" style="padding:6px 12px;font-size:12.5px;">Refresh Log</button>
+            </div>
+            <div id="auditLogList" class="audit-list"></div>
+            <div class="fs-xs t-mute">Showing up to the latest 80 entries from your private <code>AuditLog</code> sheet (Admin-only).</div>
+          </div>
+        </details>
 
         <div class="card card-pad stack-md">
           <div>
@@ -1737,6 +1808,8 @@
         adminConfigured: true,
         adminInvitePrevVenue: "skew_bridge",
         adminTriggers: null,
+        adminAuditLog: [],
+        auditFilter: "email",
         remainingEmailQuota: null,
         senderStatus: null,
         testFixtureId: "",
@@ -2019,6 +2092,7 @@
           if (res.triggers !== undefined) state.adminTriggers = res.triggers;
           if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
           if (res.senderStatus !== undefined) state.senderStatus = res.senderStatus;
+          if (Array.isArray(res.auditLog)) state.adminAuditLog = res.auditLog;
         }
         ensureSelectedDate();
         renderAll();
@@ -2968,7 +3042,103 @@
         renderAdminInvitePreview();
 
         renderCaptains();
+        renderAuditLog();
         renderTestLab();
+      }
+
+      /* ---------- Admin Sent Email & Activity Log (minimised by default) ---------- */
+      var AUDIT_ACTION_LABELS = {
+        emailSent: "Email Sent",
+        emailFailed: "Email Failed",
+        sendClubEmail: "Club Teas Order",
+        sendThursdayClubTeasEmail: "Club Teas Trigger",
+        clubTeasWatchdog: "Club Teas Watchdog",
+        sendOppositionEmail: "Opposition Invite",
+        sendHomeCaptainRequests: "Home Captain Requests",
+        sendSingleHomeCaptainRequest: "Captain Email",
+        sendTuesdayCaptainNudge: "Tuesday Nudge",
+        sendWednesdayNudges: "Wednesday Reminders",
+        sendThursdayTidworthGuides: "Tidworth Briefing",
+        sendMondayUninvitedOppAlert: "Uninvited Opp Alert",
+        lowQuota: "Low Quota Warning",
+        alert: "System Alert",
+        sendTestEmail: "Test Email",
+        syncFixturesFromStats: "Fixture Sync",
+        installTriggers: "Triggers Updated",
+        submitRsvp: "Captain RSVP",
+        saveSettings: "Settings Saved",
+        saveCaptains: "Captains Saved",
+        toggleLock: "Matchday Lock"
+      };
+
+      function renderAuditLog() {
+        if (!state.adminUnlocked) return;
+        var list = Array.isArray(state.adminAuditLog) ? state.adminAuditLog : [];
+        var badgesEl = document.getElementById("auditSummaryBadges");
+        if (badgesEl) {
+          var emailSentCount = 0;
+          var failedCount = 0;
+          list.forEach(function (entry) {
+            if (entry.action === "emailSent") emailSentCount++;
+            if (entry.status === "failed") failedCount++;
+          });
+          var badgeHtml = "";
+          if (failedCount > 0) {
+            badgeHtml += '<span class="pill pill-sent"><span class="dot dot-claret"></span>' + failedCount + ' failed</span>';
+          }
+          if (emailSentCount > 0) {
+            badgeHtml += '<span class="pill pill-ready"><span class="dot dot-green"></span>' + emailSentCount + ' sent</span>';
+          } else if (failedCount === 0) {
+            badgeHtml += list.length > 0
+              ? '<span class="pill pill-locked">' + list.length + ' entries</span>'
+              : '<span class="pill pill-locked">No logs yet</span>';
+          }
+          badgesEl.innerHTML = badgeHtml;
+        }
+
+        var filter = state.auditFilter || "email";
+        document.querySelectorAll("[data-audit-filter]").forEach(function (btn) {
+          btn.classList.toggle("active", btn.getAttribute("data-audit-filter") === filter);
+        });
+
+        var hasEmailRows = list.some(function (entry) { return entry.category === "email"; });
+        var filtered = list.filter(function (entry) {
+          if (filter === "email") {
+            return hasEmailRows ? (entry.category === "email") : (entry.category === "email" || entry.category === "job");
+          }
+          if (filter === "job") {
+            return entry.category === "job" || entry.status === "failed" || entry.status === "alert";
+          }
+          return true;
+        });
+
+        var box = document.getElementById("auditLogList");
+        if (!box) return;
+        if (!filtered.length) {
+          box.innerHTML = '<div class="soft-box fs-xs t-mute" style="text-align:center;">No matching entries logged yet. Emails sent after updating Code.gs will appear here automatically.</div>';
+          return;
+        }
+        box.innerHTML = filtered.map(function (entry) {
+          var label = AUDIT_ACTION_LABELS[entry.action] || entry.action || "Activity";
+          var stClass = "pill-locked";
+          var stDot = "";
+          var stText = "Activity";
+          if (entry.status === "failed") { stClass = "pill-sent"; stDot = "dot-claret"; stText = "Failed"; }
+          else if (entry.status === "alert") { stClass = "pill-pending"; stDot = "dot-amber"; stText = "Alert"; }
+          else if (entry.status === "sent") { stClass = "pill-ready"; stDot = "dot-green"; stText = "Sent"; }
+          else if (entry.status === "skipped") { stClass = "pill-locked"; stText = "Skipped"; }
+          var pillInner = (stDot ? '<span class="dot ' + stDot + '"></span>' : '') + stText;
+          return '<div class="audit-row">' +
+            '<div class="row-between" style="gap:8px;flex-wrap:wrap;">' +
+              '<div class="row" style="gap:6px;flex-wrap:wrap;">' +
+                '<span class="pill ' + stClass + '">' + pillInner + '</span>' +
+                '<span class="fs-xs fw-700 t-ink">' + esc(label) + '</span>' +
+              '</div>' +
+              '<span class="audit-time">' + esc(entry.timestamp || "") + '</span>' +
+            '</div>' +
+            '<div class="fs-xs t-ink2" style="word-break:break-word;">' + esc(entry.detail || "") + '</div>' +
+          '</div>';
+        }).join("");
       }
 
       /* ---------- Admin Test Lab ---------- */
@@ -3557,6 +3727,9 @@
         state.adminUnlocked = false;
         state.adminSettings = null;
         state.captains = [];
+        state.adminAuditLog = [];
+        var audDet = document.getElementById("auditLogDetails");
+        if (audDet) audDet.open = false;
         document.getElementById("adminPinInput").value = "";
         document.getElementById("adminPinError").classList.add("hidden");
         if (!silent) {
@@ -3589,6 +3762,14 @@
         if (state.demoMode) {
           state.adminPin = apin;
           state.adminUnlocked = true;
+          var audDetDemo = document.getElementById("auditLogDetails");
+          if (audDetDemo) audDetDemo.open = false;
+          state.adminAuditLog = [
+            { timestamp: "Thu 08:00", actor: "system", action: "clubTeasWatchdog", detail: "verified already sent", category: "job", status: "sent" },
+            { timestamp: "Thu 07:01", actor: "email", action: "emailSent", detail: "To: club@example.uk | BCC: hockey@dave-hillier.co.uk | SHC Matchday Teas — Sat (preview)", category: "email", status: "sent" },
+            { timestamp: "Wed 12:00", actor: "email", action: "emailSent", detail: "To: captain@example.uk | SHC Teas — Reminder ahead of Saturday (preview)", category: "email", status: "sent" },
+            { timestamp: "Tue 16:15", actor: "home_rsvp", action: "submitRsvp", detail: "Men\u2019s 4s v Visiting Club (14 teas)", category: "other", status: "info" }
+          ];
           state.adminSettings = state.adminSettings || {
             CLUB_TEAS_EMAIL: "",
             COORDINATOR_EMAIL: "hockey@dave-hillier.co.uk",
@@ -3633,6 +3814,8 @@
             }
             state.adminPin = apin;
             document.getElementById("adminPinInput").value = "";
+            var audDetLive = document.getElementById("auditLogDetails");
+            if (audDetLive) audDetLive.open = false;
             applyDashboard(res);
             toast("Admin settings unlocked");
           })
@@ -3645,6 +3828,42 @@
 
       document.getElementById("lockAdminBtn").addEventListener("click", function () {
         lockAdminSession(false);
+      });
+
+      document.querySelectorAll("[data-audit-filter]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          state.auditFilter = btn.getAttribute("data-audit-filter") || "email";
+          renderAuditLog();
+        });
+      });
+
+      document.getElementById("refreshAuditBtn").addEventListener("click", function () {
+        if (!state.adminUnlocked) { toast("Unlock Admin Settings first"); return; }
+        if (state.demoMode) {
+          renderAuditLog();
+          toast("Preview log up to date");
+          return;
+        }
+        var rBtn = document.getElementById("refreshAuditBtn");
+        var prev = rBtn.textContent;
+        rBtn.disabled = true;
+        rBtn.textContent = "Refreshing…";
+        apiPost({ action: "getAuditLog", adminPin: state.adminPin })
+          .then(function (res) {
+            rBtn.disabled = false;
+            rBtn.textContent = prev;
+            if (!res.ok) { toast(res.error || "Could not load activity log"); return; }
+            if (Array.isArray(res.auditLog)) state.adminAuditLog = res.auditLog;
+            if (res.remainingEmailQuota !== undefined) state.remainingEmailQuota = res.remainingEmailQuota;
+            renderAuditLog();
+            renderTestLab();
+            toast("Activity log refreshed");
+          })
+          .catch(function () {
+            rBtn.disabled = false;
+            rBtn.textContent = prev;
+            toast("Network error");
+          });
       });
 
       document.querySelectorAll(".tab-btn").forEach(function (btn) {

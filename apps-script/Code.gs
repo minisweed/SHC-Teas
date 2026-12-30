@@ -12,6 +12,7 @@
  *       Tue 12:00 — sendTuesdayCaptainNudge (gentle reminder before the 5pm Tuesday deadline)
  *       Wed 12:00 — sendWednesdayNudges (unconfirmed SHC captains + 1 polite away reminder)
  *       Thu 07:00 — sendThursdayClubTeasEmail (Skew Bridge vs Tidworth order + 11+11+2u/2 veg deadline defaults)
+ *       Thu 08:00 — checkClubTeasWatchdog (+1h backup check; sends only if clubEmailSentAt is still blank)
  *       Thu 09:00 — sendThursdayTidworthGuides (info-only guide to Tidworth home captains)
  *
  * IMPORTANT: Never commit real PINs, emails, or Sheet data into GitHub.
@@ -73,6 +74,8 @@ var DEFAULT_SETTINGS = [
   ["AUTO_TIDWORTH_THU", "TRUE"],
   ["LOCK_AFTER_CLUB_EMAIL", "TRUE"],
   ["AUTO_DEFAULT_UNCONFIRMED", "TRUE"],
+  ["CLUB_WATCHDOG_ENABLED", "TRUE"],
+  ["BCC_COORDINATOR_ON_CLUB_EMAIL", "TRUE"],
   ["SCHED_HOME_MON_DAY", "MONDAY"],
   ["SCHED_HOME_MON_HOUR", "8"],
   ["SCHED_OPP_ALERT_DAY", "MONDAY"],
@@ -106,6 +109,9 @@ var SC_NEUTRAL_TEAMS = {
 
 var MAX_INVITES_PER_FIXTURE = 3;
 var MAX_OPP_EMAILS = 5;
+var EMAIL_RETRY_ATTEMPTS = 3;
+var LOW_QUOTA_THRESHOLD = 20;
+var WATCHDOG_FN = "checkClubTeasWatchdog";
 
 /* -------------------------------------------------------------------------- */
 /* One-time setup & weekly trigger installation                               */
@@ -183,11 +189,22 @@ function getScheduleConfig_(settingsOpt) {
   return out;
 }
 
+function computeWatchdogSchedule_(clubDay, clubHour) {
+  var dayIdx = WEEKDAY_NAMES.indexOf(normalizeWeekDay_(clubDay, "THURSDAY"));
+  if (dayIdx === -1) dayIdx = 3;
+  var h = clampInt_(clubHour, 0, 23, 7);
+  if (h < 23) {
+    return { day: WEEKDAY_NAMES[dayIdx], hour: h + 1 };
+  }
+  return { day: WEEKDAY_NAMES[(dayIdx + 1) % 7], hour: 0 };
+}
+
 function installWeeklyTriggers_(settingsOpt) {
   var managed = {};
   WEEKLY_SCHEDULES.forEach(function (item) {
     managed[item.fn] = true;
   });
+  managed[WATCHDOG_FN] = true;
 
   ScriptApp.getProjectTriggers().forEach(function (t) {
     if (managed[t.getHandlerFunction()]) {
@@ -207,6 +224,14 @@ function installWeeklyTriggers_(settingsOpt) {
       .inTimezone(tz)
       .create();
   });
+
+  var wd = computeWatchdogSchedule_(sched.SCHED_CLUB_EMAIL_DAY, sched.SCHED_CLUB_EMAIL_HOUR);
+  ScriptApp.newTrigger(WATCHDOG_FN)
+    .timeBased()
+    .onWeekDay(ScriptApp.WeekDay[wd.day])
+    .atHour(wd.hour)
+    .inTimezone(tz)
+    .create();
 }
 
 function syncWeeklyTriggersSafe_(settingsOpt) {
@@ -1155,10 +1180,17 @@ function getInstalledTriggersSummary_(settingsOpt) {
     ScriptApp.getProjectTriggers().forEach(function (t) {
       active[t.getHandlerFunction()] = true;
     });
-    return WEEKLY_SCHEDULES.map(function (item) {
+    var list = WEEKLY_SCHEDULES.map(function (item) {
       var timeLbl = formatScheduleShort_(sched[item.dayKey], sched[item.hourKey]);
       return { fn: item.fn, label: timeLbl + " \u00b7 " + item.shortLabel, installed: Boolean(active[item.fn]) };
     });
+    var wd = computeWatchdogSchedule_(sched.SCHED_CLUB_EMAIL_DAY, sched.SCHED_CLUB_EMAIL_HOUR);
+    list.push({
+      fn: WATCHDOG_FN,
+      label: formatScheduleShort_(wd.day, wd.hour) + " \u00b7 Club Teas Watchdog (+1h)",
+      installed: Boolean(active[WATCHDOG_FN])
+    });
+    return list;
   } catch (err) {
     Logger.log("Trigger summary unavailable: " + err);
     return null;
@@ -1217,20 +1249,98 @@ function getSenderStatus_(settingsOpt) {
   return { configured: desired, effectiveFrom: primaryEmail, mode: "not_verified", verified: false, gmailAuthorized: true, aliases: aliases };
 }
 
-function sendShcEmail_(to, subject, plain, opts) {
+function errMsg_(err) {
+  return String((err && err.message) ? err.message : (err || "Unknown error"));
+}
+
+function sleepMs_(ms) {
+  try {
+    if (typeof Utilities !== "undefined" && Utilities.sleep) {
+      Utilities.sleep(ms);
+    }
+  } catch (e) {}
+}
+
+function isPermanentEmailError_(err) {
+  return /invalid email|no recipient|too many times for one day|daily limit/i.test(errMsg_(err));
+}
+
+function sendShcEmail_(to, subject, plain, opts, maxAttemptsOpt) {
   var baseOpts = opts || {};
   var status = getSenderStatus_();
-  if (status.mode === "alias" && typeof GmailApp !== "undefined" && GmailApp.sendEmail) {
+  var maxAttempts = clampInt_(maxAttemptsOpt, 1, 5, EMAIL_RETRY_ATTEMPTS);
+  var lastErr = null;
+  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+    if (status.mode === "alias" && typeof GmailApp !== "undefined" && GmailApp.sendEmail) {
+      try {
+        var sendOpts = cloneObj_(baseOpts);
+        sendOpts.from = status.effectiveFrom;
+        GmailApp.sendEmail(to, subject, plain, sendOpts);
+        return;
+      } catch (err) {
+        Logger.log("GmailApp alias send failed (attempt " + attempt + "), falling back to MailApp: " + err);
+      }
+    }
     try {
-      var sendOpts = cloneObj_(baseOpts);
-      sendOpts.from = status.effectiveFrom;
-      GmailApp.sendEmail(to, subject, plain, sendOpts);
+      MailApp.sendEmail(to, subject, plain, baseOpts);
       return;
     } catch (err) {
-      Logger.log("GmailApp alias send failed, falling back to MailApp: " + err);
+      lastErr = err;
+      if (isPermanentEmailError_(err) || attempt >= maxAttempts) {
+        break;
+      }
+      Logger.log("MailApp send failed (attempt " + attempt + "/" + maxAttempts + "), retrying: " + err);
+      sleepMs_(attempt === 1 ? 1000 : 2500);
     }
   }
-  MailApp.sendEmail(to, subject, plain, baseOpts);
+  throw lastErr;
+}
+
+function notifyCoordinatorSystemAlert_(subject, lines, settingsOpt) {
+  var s = settingsOpt || getSettings_();
+  var coord = String(s.COORDINATOR_EMAIL || "").trim();
+  var body = Array.isArray(lines) ? lines.join("\n") : String(lines || "");
+  logAudit_("system", "alert", subject);
+  if (!isValidEmail_(coord)) {
+    return false;
+  }
+  try {
+    sendShcEmail_(coord, subject, body, { name: "Salisbury Hockey Club \u2014 Matchday Teas" }, 2);
+    return true;
+  } catch (err) {
+    Logger.log("Coordinator alert failed: " + err);
+    return false;
+  }
+}
+
+function checkLowEmailQuota_(contextLabel, settingsOpt) {
+  var rem = getRemainingEmailQuota_();
+  if (rem < 0 || rem >= LOW_QUOTA_THRESHOLD) {
+    return { low: false, remaining: rem, alerted: false };
+  }
+  var todayUk = Utilities.formatDate(new Date(), "Europe/London", "yyyy-MM-dd");
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty("LAST_LOW_QUOTA_ALERT_DATE") === todayUk) {
+    return { low: true, remaining: rem, alerted: false };
+  }
+  logAudit_("system", "lowQuota", contextLabel + ": " + rem + " remaining");
+  if (rem === 0) {
+    return { low: true, remaining: 0, alerted: false };
+  }
+  props.setProperty("LAST_LOW_QUOTA_ALERT_DATE", todayUk);
+  var s = settingsOpt || getSettings_();
+  var siteUrl = String(s.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+  notifyCoordinatorSystemAlert_(
+    "SHC Teas \u2014 Low daily email quota (" + rem + " left)",
+    [
+      "Your Google Apps Script daily email quota is running low ahead of: " + contextLabel + ".",
+      "",
+      "Remaining daily quota: " + rem + " (free Google accounts get 100/day).",
+      "Open dashboard to check or copy WhatsApp Sheet if needed: " + siteUrl
+    ],
+    s
+  );
+  return { low: true, remaining: rem, alerted: true };
 }
 
 function buildAdminPayload_() {
@@ -1250,7 +1360,9 @@ function buildAdminPayload_() {
     AUTO_NUDGE_WED: settingBoolDefault_(settings, "AUTO_NUDGE_WED", true),
     AUTO_TIDWORTH_THU: settingBoolDefault_(settings, "AUTO_TIDWORTH_THU", true),
     LOCK_AFTER_CLUB_EMAIL: settingBoolDefault_(settings, "LOCK_AFTER_CLUB_EMAIL", true),
-    AUTO_DEFAULT_UNCONFIRMED: settingBoolDefault_(settings, "AUTO_DEFAULT_UNCONFIRMED", true)
+    AUTO_DEFAULT_UNCONFIRMED: settingBoolDefault_(settings, "AUTO_DEFAULT_UNCONFIRMED", true),
+    CLUB_WATCHDOG_ENABLED: settingBoolDefault_(settings, "CLUB_WATCHDOG_ENABLED", true),
+    BCC_COORDINATOR_ON_CLUB_EMAIL: settingBoolDefault_(settings, "BCC_COORDINATOR_ON_CLUB_EMAIL", true)
   };
   Object.keys(sched).forEach(function (k) { admSettings[k] = sched[k]; });
   var inv = inviteSettingsView_(settings);
@@ -1756,7 +1868,7 @@ function handleSaveSettings_(s) {
     }
     updates.SENDER_EMAIL = sem;
   }
-  ["AUTO_EMAIL_HOME_CAPTAINS_MON", "AUTO_ALERT_UNINVITED_OPP", "AUTO_NUDGE_TUE", "AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL", "AUTO_DEFAULT_UNCONFIRMED"].forEach(function (k) {
+  ["AUTO_EMAIL_HOME_CAPTAINS_MON", "AUTO_ALERT_UNINVITED_OPP", "AUTO_NUDGE_TUE", "AUTO_SEND_CLUB_THU", "AUTO_NUDGE_WED", "AUTO_TIDWORTH_THU", "LOCK_AFTER_CLUB_EMAIL", "AUTO_DEFAULT_UNCONFIRMED", "CLUB_WATCHDOG_ENABLED", "BCC_COORDINATOR_ON_CLUB_EMAIL"].forEach(function (k) {
     if (s[k] !== undefined) updates[k] = toBool_(s[k]) ? "TRUE" : "FALSE";
   });
   var schedChanged = false;
@@ -2023,17 +2135,23 @@ function handleSendClubEmail_(matchdayDate, actor) {
     htmlBody: html,
     name: "Salisbury Hockey Club \u2014 Matchday Teas"
   };
-  if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
-    opts.replyTo = settings.COORDINATOR_EMAIL;
+  var coordEmail = String(settings.COORDINATOR_EMAIL || "").trim();
+  if (isValidEmail_(coordEmail)) {
+    opts.replyTo = coordEmail;
+    if (settingBoolDefault_(settings, "BCC_COORDINATOR_ON_CLUB_EMAIL", true) &&
+        coordEmail.toLowerCase() !== clubEmail.toLowerCase()) {
+      opts.bcc = coordEmail;
+    }
   }
   sendShcEmail_(clubEmail, subject, textBody, opts);
 
   var sentStamp = formatShortUkTimestamp_();
   var lockAfter = settingBoolDefault_(settings, "LOCK_AFTER_CLUB_EMAIL", true);
+  var isAutoActor = (actor === "trigger" || actor === "watchdog");
   dayEntries.forEach(function (entry, idx) {
     var eff = effFixtures[idx];
     entry.fixture.clubEmailSentAt = sentStamp;
-    if (actor === "trigger" && useDefaults) {
+    if (isAutoActor && useDefaults) {
       if (eff._homeDefaulted) {
         entry.fixture.homePlayers = eff.homePlayers;
         entry.fixture.homeVeg = eff.homeVeg;
@@ -2043,19 +2161,19 @@ function handleSendClubEmail_(matchdayDate, actor) {
         entry.fixture.awayVeg = eff.awayVeg;
       }
     }
-    if (lockAfter && actor === "trigger") {
+    if (lockAfter && isAutoActor) {
       entry.fixture.locked = true;
     }
     updateFixtureRow_(entry.rowIndex, entry.fixture);
   });
 
-  logAudit_(actor, "sendClubEmail", date + " -> " + clubEmail + " (" + effFixtures.length + " fixtures)");
+  logAudit_(actor, "sendClubEmail", date + " -> " + clubEmail + " (" + effFixtures.length + " fixtures)" + (opts.bcc ? " [bcc coordinator]" : ""));
   if (actor === "coordinator") {
     var payload = buildAdminPayload_();
     payload.message = "Club teas email sent to " + clubEmail;
     return payload;
   }
-  return { ok: true, sentTo: clubEmail, count: effFixtures.length };
+  return { ok: true, sentTo: clubEmail, sentAt: sentStamp, count: effFixtures.length, bccCoordinator: Boolean(opts.bcc) };
 }
 
 function handleSendHomeCaptainRequests_(matchdayDate, actor) {
@@ -2079,6 +2197,7 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
   var skippedConfirmed = 0;
   var skippedAlreadySent = 0;
   var missingEmail = [];
+  var failed = [];
 
   dayEntries.forEach(function (entry) {
     var fx = entry.fixture;
@@ -2094,20 +2213,24 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
       if (!cap || !isValidEmail_(cap.email)) {
         missingEmail.push(fx.homeTeam);
       } else {
-        var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
-        sendHomeCaptainRequestEmail_(
-          fx,
-          cap.email,
-          cap.contactName,
-          siteUrl + "/#rsvp=" + fx.homeToken,
-          replyTo,
-          "monday",
-          "home",
-          homeTeamUrl
-        );
-        fx.homeRequestSentAt = stamp;
-        fxChanged = true;
-        sent++;
+        try {
+          var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
+          sendHomeCaptainRequestEmail_(
+            fx,
+            cap.email,
+            cap.contactName,
+            siteUrl + "/#rsvp=" + fx.homeToken,
+            replyTo,
+            "monday",
+            "home",
+            homeTeamUrl
+          );
+          fx.homeRequestSentAt = stamp;
+          fxChanged = true;
+          sent++;
+        } catch (err) {
+          failed.push(fx.homeTeam + " (" + cap.email + "): " + errMsg_(err));
+        }
       }
     }
 
@@ -2121,22 +2244,26 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
         if (!awayCap || !isValidEmail_(awayCap.email)) {
           missingEmail.push(fx.awayTeam + " (derby)");
         } else {
-          var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
-          sendHomeCaptainRequestEmail_(
-            fx,
-            awayCap.email,
-            awayCap.contactName,
-            siteUrl + "/#rsvp=" + fx.awayToken,
-            replyTo,
-            "monday",
-            "away",
-            awayTeamUrl
-          );
-          // Never store an SHC captain email in fx.awayEmail (visible to shared Club PIN users).
-          fx.inviteSentAt = stamp;
-          fx.inviteCount = (fx.inviteCount || 0) + 1;
-          fxChanged = true;
-          sent++;
+          try {
+            var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+            sendHomeCaptainRequestEmail_(
+              fx,
+              awayCap.email,
+              awayCap.contactName,
+              siteUrl + "/#rsvp=" + fx.awayToken,
+              replyTo,
+              "monday",
+              "away",
+              awayTeamUrl
+            );
+            // Never store an SHC captain email in fx.awayEmail (visible to shared Club PIN users).
+            fx.inviteSentAt = stamp;
+            fx.inviteCount = (fx.inviteCount || 0) + 1;
+            fxChanged = true;
+            sent++;
+          } catch (err) {
+            failed.push(fx.awayTeam + " derby (" + awayCap.email + "): " + errMsg_(err));
+          }
         }
       }
     }
@@ -2151,15 +2278,30 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
     "sendHomeCaptainRequests",
     date + ": sent " + sent +
       (skippedConfirmed ? ", confirmed=" + skippedConfirmed : "") +
-      (missingEmail.length ? ", missing email: " + missingEmail.join(", ") : "")
+      (missingEmail.length ? ", missing email: " + missingEmail.join(", ") : "") +
+      (failed.length ? ", failed: " + failed.join("; ") : "")
   );
+
+  if (failed.length && actor === "trigger") {
+    notifyCoordinatorSystemAlert_(
+      "SHC Teas \u2014 Home captain email issue (" + formatShortDate_(date) + ")",
+      [
+        "The automated home captain email run completed with " + sent + " sent and " + failed.length + " delivery failure(s):",
+        "",
+        "- " + failed.join("\n- "),
+        "",
+        "Open dashboard: " + siteUrl
+      ],
+      settings
+    );
+  }
 
   if (actor === "admin") {
     var payload = buildAdminPayload_();
     var parts = [];
     if (sent > 0) {
       parts.push("Emailed " + sent + " captain request" + (sent === 1 ? "" : "s"));
-    } else if (missingEmail.length) {
+    } else if (missingEmail.length || failed.length) {
       parts.push("No emails sent");
     } else {
       parts.push("All teams are already confirmed");
@@ -2170,16 +2312,20 @@ function handleSendHomeCaptainRequests_(matchdayDate, actor) {
     if (missingEmail.length) {
       parts.push("no email saved for: " + missingEmail.join(", "));
     }
-    payload.message = parts.join(" · ");
+    if (failed.length) {
+      parts.push("failed for " + failed.length + " team(s)");
+    }
+    payload.message = parts.join(" \u00b7 ");
     return payload;
   }
 
   return {
-    ok: true,
+    ok: failed.length === 0,
     sent: sent,
     skippedConfirmed: skippedConfirmed,
     skippedAlreadySent: skippedAlreadySent,
-    missingEmail: missingEmail
+    missingEmail: missingEmail,
+    failed: failed
   };
 }
 
@@ -2234,6 +2380,10 @@ function handleSendSingleHomeCaptainRequest_(fixtureId, isAdmin) {
 function syncFixturesFromStats(skipAutoHomeRequests) {
   var settings = getSettings_();
   var statsUrl = settings.STATS_URL || "https://hockey.dave-hillier.co.uk/data/stats.json";
+  var added = 0;
+  var updated = 0;
+  var totalUpcomingHome = 0;
+  try {
   var resp = UrlFetchApp.fetch(statsUrl, { muteHttpExceptions: true });
   if (resp.getResponseCode() !== 200) {
     throw new Error("Could not fetch fixtures from stats.json (HTTP " + resp.getResponseCode() + ")");
@@ -2260,9 +2410,6 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
   }
   var byId = {};
   existingList.forEach(function (e) { byId[e.fixture.fixtureId] = e; });
-
-  var added = 0;
-  var updated = 0;
 
   homeGames.forEach(function (g) {
     var fid = String(g.id || "");
@@ -2345,18 +2492,65 @@ function syncFixturesFromStats(skipAutoHomeRequests) {
     }
   });
 
+  totalUpcomingHome = homeGames.length;
   logAudit_("system", "syncFixturesFromStats", "Added " + added + ", updated " + updated);
+  } catch (syncErr) {
+    var syncMsg = errMsg_(syncErr);
+    if (skipAutoHomeRequests === true) {
+      logAudit_("system", "syncFixturesFromStats", "Sync failed: " + syncMsg);
+      throw syncErr;
+    }
+    logAudit_("system", "syncFixturesFromStats", "Sync failed (" + syncMsg + ") \u2014 continuing with existing Sheet fixtures");
+    var fallbackReqRes = null;
+    var fallbackReqNote = "";
+    try {
+      fallbackReqRes = sendMondayHomeCaptainRequests();
+      if (fallbackReqRes && fallbackReqRes.skipped) {
+        fallbackReqNote = "Home captain emails skipped (" + fallbackReqRes.reason + ").";
+      } else if (fallbackReqRes) {
+        fallbackReqNote = "Home captain emails still ran from existing Sheet fixtures (sent: " + (fallbackReqRes.sent || 0) +
+          ((fallbackReqRes.failed && fallbackReqRes.failed.length) ? (", failed: " + fallbackReqRes.failed.length) : "") + ").";
+      }
+    } catch (reqErr) {
+      fallbackReqNote = "Home captain email fallback also failed: " + errMsg_(reqErr);
+      logAudit_("system", "syncFixturesFromStats", fallbackReqNote);
+    }
+    notifyCoordinatorSystemAlert_(
+      "SHC Teas \u2014 Monday fixture sync failed (captains still emailed)",
+      [
+        "Could not fetch latest fixtures from stats.json on Monday morning.",
+        "",
+        "Sync error: " + syncMsg,
+        fallbackReqNote,
+        "Open dashboard: " + String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "")
+      ],
+      settings
+    );
+    return { ok: false, syncError: syncMsg, homeRequests: fallbackReqRes };
+  }
 
   // Strict check: Apps Script time triggers pass an event object as arg 0 (truthy).
   if (skipAutoHomeRequests !== true) {
     try {
       sendMondayHomeCaptainRequests();
     } catch (err) {
-      Logger.log("Auto home captain email failed: " + err);
+      var reqMsg = errMsg_(err);
+      Logger.log("Auto home captain email failed: " + reqMsg);
+      logAudit_("system", "sendMondayHomeCaptainRequests", "FAILED \u2014 " + reqMsg);
+      notifyCoordinatorSystemAlert_(
+        "SHC Teas \u2014 Monday home captain email run failed",
+        [
+          "Fixtures synced cleanly, but the Monday home captain email run failed.",
+          "",
+          "Error: " + reqMsg,
+          "Open dashboard: " + String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "")
+        ],
+        settings
+      );
     }
   }
 
-  return { added: added, updated: updated, totalUpcomingHome: homeGames.length };
+  return { added: added, updated: updated, totalUpcomingHome: totalUpcomingHome };
 }
 
 function getNextMatchdayDate_() {
@@ -2394,6 +2588,7 @@ function sendMondayHomeCaptainRequests() {
   if (!nextDate) {
     return { ok: true, skipped: true, reason: "no_fixture_this_week" };
   }
+  checkLowEmailQuota_("Monday home captain requests", settings);
   return handleSendHomeCaptainRequests_(nextDate, "trigger");
 }
 
@@ -2407,6 +2602,7 @@ function sendTuesdayCaptainNudge() {
     return { ok: true, skipped: true, reason: "no_fixture_this_week" };
   }
 
+  checkLowEmailQuota_("Tuesday captain nudge", settings);
   ensureTeamTokens_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var homeCapByKey = {};
@@ -2416,6 +2612,7 @@ function sendTuesdayCaptainNudge() {
   var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
   var entries = readAllFixtures_().filter(function (e) { return e.fixture.matchdayDate === nextDate && !e.fixture.locked; });
   var sent = 0;
+  var failed = [];
 
   entries.forEach(function (entry) {
     var fx = entry.fixture;
@@ -2423,32 +2620,54 @@ function sendTuesdayCaptainNudge() {
       var cap = homeCapByKey[normalizeTeamKey_(fx.homeTeam)];
       var capEmail = (cap && isValidEmail_(cap.email)) ? String(cap.email).trim().toLowerCase() : "";
       if (capEmail) {
-        var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
-        sendHomeCaptainRequestEmail_(fx, capEmail, cap.contactName || "", siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "tuesday", "home", homeTeamUrl);
-        sent++;
+        try {
+          var homeTeamUrl = cap.teamToken ? (siteUrl + "/#team=" + cap.teamToken) : "";
+          sendHomeCaptainRequestEmail_(fx, capEmail, cap.contactName || "", siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "tuesday", "home", homeTeamUrl);
+          sent++;
+        } catch (err) {
+          failed.push(fx.homeTeam + " (" + capEmail + "): " + errMsg_(err));
+        }
       }
     }
     if (fx.isDerby && !fx.awayConfirmed) {
       var awayCap = homeCapByKey[normalizeTeamKey_(fx.awayTeam)];
       var awayEmail = (awayCap && isValidEmail_(awayCap.email)) ? String(awayCap.email).trim().toLowerCase() : "";
       if (awayEmail) {
-        var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
-        sendHomeCaptainRequestEmail_(fx, awayEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "tuesday", "away", awayTeamUrl);
-        sent++;
+        try {
+          var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+          sendHomeCaptainRequestEmail_(fx, awayEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "tuesday", "away", awayTeamUrl);
+          sent++;
+        } catch (err) {
+          failed.push(fx.awayTeam + " derby (" + awayEmail + "): " + errMsg_(err));
+        }
       }
     }
   });
 
-  logAudit_("system", "sendTuesdayCaptainNudge", nextDate + ": sent " + sent);
-  return { ok: true, sent: sent };
+  logAudit_("system", "sendTuesdayCaptainNudge", nextDate + ": sent " + sent + (failed.length ? ", failed " + failed.length : ""));
+  if (failed.length) {
+    notifyCoordinatorSystemAlert_(
+      "SHC Teas \u2014 Tuesday captain nudge issue (" + formatShortDate_(nextDate) + ")",
+      [
+        "The Tuesday captain nudge completed with " + sent + " sent and " + failed.length + " delivery failure(s):",
+        "",
+        "- " + failed.join("\n- "),
+        "",
+        "Open dashboard: " + siteUrl
+      ],
+      settings
+    );
+  }
+  return { ok: failed.length === 0, sent: sent, failed: failed };
 }
 
 function sendWednesdayNudges() {
   var settings = getSettings_();
-  if (!settingBoolDefault_(settings, "AUTO_NUDGE_WED", true)) return;
+  if (!settingBoolDefault_(settings, "AUTO_NUDGE_WED", true)) return { ok: true, skipped: true, reason: "disabled" };
   var nextDate = getThisWeeksMatchdayDate_(6);
-  if (!nextDate) return;
+  if (!nextDate) return { ok: true, skipped: true, reason: "no_fixture_this_week" };
 
+  checkLowEmailQuota_("Wednesday reminders", settings);
   ensureTeamTokens_();
   var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var contacts = readContacts_();
@@ -2460,6 +2679,7 @@ function sendWednesdayNudges() {
   var replyTo = isValidEmail_(settings.COORDINATOR_EMAIL) ? settings.COORDINATOR_EMAIL : undefined;
   var entries = readAllFixtures_().filter(function (e) { return e.fixture.matchdayDate === nextDate && !e.fixture.locked; });
   var pendingSummary = [];
+  var failed = [];
 
   entries.forEach(function (entry) {
     var fx = entry.fixture;
@@ -2471,7 +2691,11 @@ function sendWednesdayNudges() {
     if (!fx.homeConfirmed) {
       pendingSummary.push(fx.time + " " + fx.homeTeam + " (home unconfirmed)");
       if (capEmail) {
-        sendHomeCaptainRequestEmail_(fx, capEmail, capName, siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "wednesday", "home", homeTeamUrl);
+        try {
+          sendHomeCaptainRequestEmail_(fx, capEmail, capName, siteUrl + "/#rsvp=" + fx.homeToken, replyTo, "wednesday", "home", homeTeamUrl);
+        } catch (err) {
+          failed.push(fx.homeTeam + " home (" + capEmail + "): " + errMsg_(err));
+        }
       }
     }
     if (!fx.awayConfirmed) {
@@ -2480,87 +2704,290 @@ function sendWednesdayNudges() {
         var awayCap = homeCapByKey[normalizeTeamKey_(fx.awayTeam)];
         var awayCapEmail = (awayCap && isValidEmail_(awayCap.email)) ? String(awayCap.email).trim().toLowerCase() : "";
         if (awayCapEmail) {
-          var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
-          sendHomeCaptainRequestEmail_(fx, awayCapEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "wednesday", "away", awayTeamUrl);
+          try {
+            var awayTeamUrl = awayCap.teamToken ? (siteUrl + "/#team=" + awayCap.teamToken) : "";
+            sendHomeCaptainRequestEmail_(fx, awayCapEmail, awayCap.contactName || "", siteUrl + "/#rsvp=" + fx.awayToken, replyTo, "wednesday", "away", awayTeamUrl);
+          } catch (err) {
+            failed.push(fx.awayTeam + " derby (" + awayCapEmail + "): " + errMsg_(err));
+          }
         }
       } else {
         pendingSummary.push(fx.time + " " + fx.awayTeam + (fx.inviteSentAt ? " (away invited)" : (fx.awayEmail ? " (away email saved, not invited yet)" : " (away not invited)")));
         var awayTo = normalizeEmailList_(fx.awayEmail, MAX_OPP_EMAILS);
         if (fx.autoRemind && fx.inviteSentAt && !fx.reminderSentAt && awayTo) {
-          sendBrandedOppositionEmail_(fx, awayTo, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
-          fx.reminderSentAt = formatShortUkTimestamp_();
-          updateFixtureRow_(entry.rowIndex, fx);
+          try {
+            sendBrandedOppositionEmail_(fx, awayTo, siteUrl + "/#rsvp=" + fx.awayToken, "", fxReplyTo, true, capEmail);
+            fx.reminderSentAt = formatShortUkTimestamp_();
+            updateFixtureRow_(entry.rowIndex, fx);
+          } catch (err) {
+            failed.push(fx.awayTeam + " opposition (" + awayTo + "): " + errMsg_(err));
+          }
         }
       }
     }
   });
 
-  if (pendingSummary.length && isValidEmail_(settings.COORDINATOR_EMAIL)) {
-    sendShcEmail_(
-      settings.COORDINATOR_EMAIL,
-      "SHC Teas \u2014 Pending confirmations for " + formatShortDate_(nextDate),
-      "The following fixtures still need confirmation ahead of " + formatMatchdayLabel_(nextDate) + ":\n\n- " + pendingSummary.join("\n- ") + "\n\nOpen dashboard: " + siteUrl,
-      { name: "Salisbury Hockey Club \u2014 Matchday Teas" }
-    );
+  if ((pendingSummary.length || failed.length) && isValidEmail_(settings.COORDINATOR_EMAIL)) {
+    var bodyParts = [];
+    if (pendingSummary.length) {
+      bodyParts.push("The following fixtures still need confirmation ahead of " + formatMatchdayLabel_(nextDate) + ":\n\n- " + pendingSummary.join("\n- "));
+    } else {
+      bodyParts.push("All fixtures are confirmed ahead of " + formatMatchdayLabel_(nextDate) + ".");
+    }
+    if (failed.length) {
+      bodyParts.push("Delivery failures in this run:\n\n- " + failed.join("\n- "));
+    }
+    bodyParts.push("Open dashboard: " + siteUrl);
+    var coordSubject = failed.length
+      ? ("SHC Teas \u2014 Pending confirmations & " + failed.length + " delivery failure(s) for " + formatShortDate_(nextDate))
+      : ("SHC Teas \u2014 Pending confirmations for " + formatShortDate_(nextDate));
+    try {
+      sendShcEmail_(
+        settings.COORDINATOR_EMAIL,
+        coordSubject,
+        bodyParts.join("\n\n"),
+        { name: "Salisbury Hockey Club \u2014 Matchday Teas" },
+        2
+      );
+    } catch (err) {
+      Logger.log("Wednesday coordinator summary failed: " + err);
+    }
   }
-  logAudit_("system", "sendWednesdayNudges", nextDate + ": " + pendingSummary.length + " pending");
+  logAudit_("system", "sendWednesdayNudges", nextDate + ": " + pendingSummary.length + " pending" + (failed.length ? ", " + failed.length + " failed" : ""));
+  return { ok: failed.length === 0, pending: pendingSummary.length, failed: failed };
 }
 
 function sendThursdayTidworthGuides() {
   var settings = getSettings_();
-  if (!settingBoolDefault_(settings, "AUTO_TIDWORTH_THU", true)) return;
+  if (!settingBoolDefault_(settings, "AUTO_TIDWORTH_THU", true)) return { ok: true, skipped: true, reason: "disabled" };
   var nextDate = getThisWeeksMatchdayDate_(6);
-  if (!nextDate) return;
+  if (!nextDate) return { ok: true, skipped: true, reason: "no_fixture_this_week" };
 
   var twEntries = readAllFixtures_().filter(function (e) {
     return e.fixture.matchdayDate === nextDate && e.fixture.venue === "tidworth";
   });
-  if (!twEntries.length) return;
+  if (!twEntries.length) return { ok: true, sent: 0, failed: [] };
 
+  checkLowEmailQuota_("Thursday Tidworth info", settings);
+  var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
   var homeCapEmails = {};
   readContacts_().forEach(function (c) {
     if (c.type === "home_captain") homeCapEmails[normalizeTeamKey_(c.teamName)] = c.email;
   });
 
   var sent = 0;
+  var failed = [];
   twEntries.forEach(function (e) {
     var fx = e.fixture;
     var to = homeCapEmails[normalizeTeamKey_(fx.homeTeam)] || settings.COORDINATOR_EMAIL;
     if (!isValidEmail_(to)) return;
-    sendShcEmail_(
-      to,
-      "Tidworth Oval Home Game Info \u2014 " + fx.homeTeam + " (" + formatShortDate_(nextDate) + ")",
-      buildTidworthPlainText_(fx),
-      {
-        htmlBody: buildTidworthEmailHtml_(fx),
-        name: "Salisbury Hockey Club \u2014 Matchday Teas"
-      }
-    );
-    sent++;
+    try {
+      sendShcEmail_(
+        to,
+        "Tidworth Oval Home Game Info \u2014 " + fx.homeTeam + " (" + formatShortDate_(nextDate) + ")",
+        buildTidworthPlainText_(fx),
+        {
+          htmlBody: buildTidworthEmailHtml_(fx),
+          name: "Salisbury Hockey Club \u2014 Matchday Teas"
+        }
+      );
+      sent++;
+    } catch (err) {
+      failed.push(fx.homeTeam + " (" + to + "): " + errMsg_(err));
+    }
   });
-  logAudit_("system", "sendThursdayTidworthGuides", nextDate + ": sent " + sent);
+  logAudit_("system", "sendThursdayTidworthGuides", nextDate + ": sent " + sent + (failed.length ? ", failed " + failed.length : ""));
+  if (failed.length) {
+    notifyCoordinatorSystemAlert_(
+      "SHC Teas \u2014 Tidworth info email issue (" + formatShortDate_(nextDate) + ")",
+      [
+        "The Tidworth Oval info email run completed with " + sent + " sent and " + failed.length + " delivery failure(s):",
+        "",
+        "- " + failed.join("\n- "),
+        "",
+        "Open dashboard: " + siteUrl
+      ],
+      settings
+    );
+  }
+  return { ok: failed.length === 0, sent: sent, failed: failed };
 }
 
 function sendThursdayClubTeasEmail() {
-  var settings = getSettings_();
-  if (!settingBoolDefault_(settings, "AUTO_SEND_CLUB_THU", true)) return;
-  var nextDate = getThisWeeksMatchdayDate_(6);
-  if (!nextDate) return;
-
-  if (!isValidEmail_(settings.CLUB_TEAS_EMAIL)) {
-    if (isValidEmail_(settings.COORDINATOR_EMAIL)) {
-      sendShcEmail_(
-        settings.COORDINATOR_EMAIL,
-        "SHC Teas \u2014 Club email not set yet (" + formatShortDate_(nextDate) + ")",
-        "The automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.\n\nAdd the club email in the Admin tab to enable automatic sends.",
-        { name: "Salisbury Hockey Club \u2014 Matchday Teas" }
-      );
+  var lock = (typeof LockService !== "undefined" && LockService.getScriptLock) ? LockService.getScriptLock() : null;
+  var locked = false;
+  if (lock) {
+    locked = lock.tryLock(15000);
+    if (!locked) {
+      return { ok: false, skipped: true, reason: "lock_busy" };
     }
-    logAudit_("system", "sendThursdayClubTeasEmail", "Skipped — CLUB_TEAS_EMAIL blank");
-    return;
   }
+  try {
+    var settings = getSettings_();
+    if (!settingBoolDefault_(settings, "AUTO_SEND_CLUB_THU", true)) {
+      return { ok: true, skipped: true, reason: "disabled" };
+    }
+    var nextDate = getThisWeeksMatchdayDate_(6);
+    if (!nextDate) {
+      return { ok: true, skipped: true, reason: "no_fixture_this_week" };
+    }
 
-  handleSendClubEmail_(nextDate, "trigger");
+    var dayEntries = readAllFixtures_().filter(function (e) {
+      return e.fixture.matchdayDate === nextDate;
+    });
+    if (!dayEntries.length) {
+      return { ok: true, skipped: true, reason: "no_fixtures" };
+    }
+
+    var existingStamp = "";
+    for (var i = 0; i < dayEntries.length; i++) {
+      var st = String(dayEntries[i].fixture.clubEmailSentAt || "").trim();
+      if (st) {
+        existingStamp = st;
+        break;
+      }
+    }
+    if (existingStamp) {
+      logAudit_("system", "sendThursdayClubTeasEmail", nextDate + ": skipped \u2014 already sent (" + existingStamp + ")");
+      return { ok: true, skipped: true, reason: "already_sent" };
+    }
+
+    var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+    if (!isValidEmail_(settings.CLUB_TEAS_EMAIL)) {
+      notifyCoordinatorSystemAlert_(
+        "SHC Teas \u2014 Club email not set yet (" + formatShortDate_(nextDate) + ")",
+        [
+          "The automatic club teas email could not send because CLUB_TEAS_EMAIL is still blank.",
+          "",
+          "Add the club email in the Admin tab to enable automatic sends.",
+          "Open dashboard: " + siteUrl
+        ],
+        settings
+      );
+      logAudit_("system", "sendThursdayClubTeasEmail", "Skipped \u2014 CLUB_TEAS_EMAIL blank");
+      return { ok: false, skipped: true, reason: "no_club_email" };
+    }
+
+    checkLowEmailQuota_("Club teas email", settings);
+    try {
+      return handleSendClubEmail_(nextDate, "trigger");
+    } catch (err) {
+      var msg = errMsg_(err);
+      logAudit_("system", "sendThursdayClubTeasEmail", nextDate + ": FAILED \u2014 " + msg);
+      notifyCoordinatorSystemAlert_(
+        "SHC Teas \u2014 Club teas email failed (watchdog will retry in 1h)",
+        [
+          "The scheduled club teas email for " + formatMatchdayLabel_(nextDate) + " failed after automatic retries.",
+          "",
+          "Error: " + msg,
+          "Remaining daily quota: " + getRemainingEmailQuota_(),
+          "The +1h backup watchdog will retry automatically (or send manually now).",
+          "Open dashboard: " + siteUrl
+        ],
+        settings
+      );
+      return { ok: false, error: msg };
+    }
+  } finally {
+    if (lock && locked) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
+}
+
+function checkClubTeasWatchdog() {
+  var lock = (typeof LockService !== "undefined" && LockService.getScriptLock) ? LockService.getScriptLock() : null;
+  var locked = false;
+  if (lock) {
+    locked = lock.tryLock(15000);
+    if (!locked) {
+      return { ok: false, skipped: true, reason: "lock_busy" };
+    }
+  }
+  try {
+    var settings = getSettings_();
+    if (!settingBoolDefault_(settings, "AUTO_SEND_CLUB_THU", true)) {
+      return { ok: true, skipped: true, reason: "club_email_disabled" };
+    }
+    if (!settingBoolDefault_(settings, "CLUB_WATCHDOG_ENABLED", true)) {
+      return { ok: true, skipped: true, reason: "watchdog_disabled" };
+    }
+    var nextDate = getThisWeeksMatchdayDate_(6);
+    if (!nextDate) {
+      return { ok: true, skipped: true, reason: "no_fixture_this_week" };
+    }
+    var dayEntries = readAllFixtures_().filter(function (e) {
+      return e.fixture.matchdayDate === nextDate;
+    });
+    if (!dayEntries.length) {
+      return { ok: true, skipped: true, reason: "no_fixtures" };
+    }
+
+    var alreadySent = false;
+    for (var i = 0; i < dayEntries.length; i++) {
+      if (String(dayEntries[i].fixture.clubEmailSentAt || "").trim()) {
+        alreadySent = true;
+        break;
+      }
+    }
+    if (alreadySent) {
+      logAudit_("system", "clubTeasWatchdog", nextDate + ": verified already sent");
+      return { ok: true, skipped: true, reason: "already_sent" };
+    }
+
+    var siteUrl = String(settings.SITE_URL || "https://teas.dave-hillier.co.uk").replace(/\/+$/, "");
+    if (!isValidEmail_(settings.CLUB_TEAS_EMAIL)) {
+      logAudit_("system", "clubTeasWatchdog", nextDate + ": skipped \u2014 CLUB_TEAS_EMAIL blank");
+      notifyCoordinatorSystemAlert_(
+        "URGENT: SHC Club Teas email not sent (" + formatShortDate_(nextDate) + ")",
+        [
+          "CLUB_TEAS_EMAIL is still blank so neither the scheduled send nor the +1h watchdog could send.",
+          "",
+          "Open dashboard to add the club email or copy the WhatsApp Sheet: " + siteUrl
+        ],
+        settings
+      );
+      return { ok: false, recovered: false, reason: "no_club_email" };
+    }
+
+    checkLowEmailQuota_("Club teas watchdog", settings);
+    try {
+      var res = handleSendClubEmail_(nextDate, "watchdog");
+      if (res && res.ok) {
+        logAudit_("system", "clubTeasWatchdog", nextDate + ": backup send succeeded");
+        notifyCoordinatorSystemAlert_(
+          "SHC Teas \u2014 Backup watchdog sent club teas email (" + formatShortDate_(nextDate) + ")",
+          [
+            "The primary scheduled club teas email had not gone out, so the +1h watchdog sent it automatically to " + settings.CLUB_TEAS_EMAIL + ".",
+            "",
+            "Open dashboard: " + siteUrl
+          ],
+          settings
+        );
+        return { ok: true, recovered: true };
+      }
+      throw new Error((res && res.error) || "Unknown club email failure");
+    } catch (err) {
+      var msg = errMsg_(err);
+      logAudit_("system", "clubTeasWatchdog", nextDate + ": BACKUP FAILED \u2014 " + msg);
+      notifyCoordinatorSystemAlert_(
+        "URGENT: SHC Club Teas email failed (" + formatShortDate_(nextDate) + ")",
+        [
+          "Both the scheduled send and the +1h backup watchdog failed to send the club teas email.",
+          "",
+          "Error: " + msg,
+          "Remaining daily quota: " + getRemainingEmailQuota_(),
+          "Open dashboard to send manually or copy WhatsApp Sheet: " + siteUrl
+        ],
+        settings
+      );
+      return { ok: false, recovered: false, error: msg };
+    }
+  } finally {
+    if (lock && locked) {
+      try { lock.releaseLock(); } catch (e) {}
+    }
+  }
 }
 
 function buildUninvitedOppAlertEmail_(date, missingFixtures, contacts, siteUrl) {
@@ -3461,6 +3888,10 @@ function buildTestEmailSpec_(testType, fixtureId, matchdayDate, testEmail) {
       name: "Salisbury Hockey Club \u2014 Matchday Teas"
     };
     if (coordReply) clubOpts.replyTo = coordReply;
+    var wouldBcc = (settingBoolDefault_(settings, "BCC_COORDINATOR_ON_CLUB_EMAIL", true) &&
+      isValidEmail_(coordEmail) &&
+      coordEmail.toLowerCase() !== String(settings.CLUB_TEAS_EMAIL || "").trim().toLowerCase())
+      ? coordEmail : "";
     return {
       ok: true,
       fixtureLabel: dayDate + " (" + effClubFixtures.length + " fixtures)",
@@ -3468,7 +3899,8 @@ function buildTestEmailSpec_(testType, fixtureId, matchdayDate, testEmail) {
       plain: buildClubTeasEmailText_(clubLabel, effClubFixtures),
       opts: clubOpts,
       wouldSendTo: settings.CLUB_TEAS_EMAIL || "(CLUB_TEAS_EMAIL not set yet)",
-      wouldCc: ""
+      wouldCc: "",
+      wouldBcc: wouldBcc
     };
   }
 
@@ -3495,6 +3927,7 @@ function handleTestEmail_(body, shouldSend) {
   if (shouldSend) {
     var sendOpts = cloneObj_(spec.opts);
     delete sendOpts.cc;
+    delete sendOpts.bcc;
     sendShcEmail_(testEmail, "[TEST] " + spec.subject, spec.plain, sendOpts);
     logAudit_("admin", "sendTestEmail", testType + " -> " + testEmail + " (" + spec.fixtureLabel + ")");
   }
@@ -3508,12 +3941,13 @@ function handleTestEmail_(body, shouldSend) {
     wouldFrom: wouldFrom,
     wouldSendTo: spec.wouldSendTo || "",
     wouldCc: spec.wouldCc || "",
+    wouldBcc: spec.wouldBcc || "",
     wouldReplyTo: (spec.opts && spec.opts.replyTo) || "",
     htmlBody: (spec.opts && spec.opts.htmlBody) || "",
     plainBody: spec.plain || "",
     remainingEmailQuota: getRemainingEmailQuota_(),
     message: shouldSend
-      ? ("Test email sent to " + testEmail + " (safe mode \u2014 no CC, no sheet changes)")
+      ? ("Test email sent to " + testEmail + " (safe mode \u2014 no CC/BCC, no sheet changes)")
       : "Preview loaded"
   };
 }

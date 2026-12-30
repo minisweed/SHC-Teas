@@ -935,7 +935,7 @@
           </div>
 
           <div class="soft-box stack-sm">
-            <div class="label t-claret" style="margin:0;">Deadline &amp; Lock Rules</div>
+            <div class="label t-claret" style="margin:0;">Deadline, Lock &amp; Fail-Safe Rules</div>
             <label class="row fs-sm" style="cursor:pointer;">
               <input id="optAutoDefaultUnconfirmed" type="checkbox">
               <span><strong class="t-ink">Default unconfirmed sides at deadline</strong> <span class="fs-xs t-mute">(11 players + 1 veg per unconfirmed side &mdash; 11 + 11 + 2 umpires &amp; 2 veg if neither team replies)</span></span>
@@ -944,6 +944,15 @@
               <input id="optLockAfter" type="checkbox">
               <span><strong class="t-ink">Lock RSVP links automatically after the club teas email sends</strong></span>
             </label>
+            <label class="row fs-sm" style="cursor:pointer;">
+              <input id="optClubWatchdog" type="checkbox">
+              <span><strong class="t-ink">Club teas backup watchdog (+1 hour)</strong> <span class="fs-xs t-mute">(retries automatically if the scheduled club teas email fails, or alerts you &mdash; sends 0 emails if already sent)</span></span>
+            </label>
+            <label class="row fs-sm" style="cursor:pointer;">
+              <input id="optBccCoordinator" type="checkbox">
+              <span><strong class="t-ink">BCC me a receipt copy of the final club teas email</strong> <span class="fs-xs t-mute">(sends a silent copy to Coordinator Email so you know it went out)</span></span>
+            </label>
+            <p class="fs-xs t-mute" style="margin:2px 0 0;">Built-in fail-safes active: 3&times; auto-retry on glitches, per-team error isolation, Monday sync fallback, and once-daily low-quota alerts (&lt; 20 left).</p>
           </div>
 
           <div class="row">
@@ -2938,6 +2947,8 @@
         });
         document.getElementById("optAutoDefaultUnconfirmed").checked = s.AUTO_DEFAULT_UNCONFIRMED !== false;
         document.getElementById("optLockAfter").checked = s.LOCK_AFTER_CLUB_EMAIL !== false;
+        document.getElementById("optClubWatchdog").checked = s.CLUB_WATCHDOG_ENABLED !== false;
+        document.getElementById("optBccCoordinator").checked = s.BCC_COORDINATOR_ON_CLUB_EMAIL !== false;
 
         var fieldMap = [
           ["inviteSignOffInput", "INVITE_SIGN_OFF", DEFAULT_SIGN_OFF],
@@ -3011,6 +3022,7 @@
           '<div><strong>Subject:</strong> ' + esc(p.subject || "") + '</div>' +
           '<div><strong>Would send to (live):</strong> ' + esc(p.wouldSendTo || "—") + '</div>' +
           (p.wouldCc ? '<div><strong>Would CC (suppressed in test):</strong> ' + esc(p.wouldCc) + '</div>' : '') +
+          (p.wouldBcc ? '<div><strong>Would BCC (suppressed in test):</strong> ' + esc(p.wouldBcc) + '</div>' : '') +
           (p.wouldReplyTo ? '<div><strong>Reply-To:</strong> ' + esc(p.wouldReplyTo) + '</div>' : '') +
           (p.sent && p.sentTo ? '<div class="t-green fw-700">Sent safely to: ' + esc(p.sentTo) + '</div>' : '');
         document.getElementById("testPreviewMeta").innerHTML = metaHtml;
@@ -3047,8 +3059,8 @@
         var quotaPill = document.getElementById("testQuotaPill");
         if (quotaPill) {
           if (state.remainingEmailQuota !== null && state.remainingEmailQuota >= 0) {
-            quotaPill.className = state.remainingEmailQuota < 15 ? "pill pill-pending" : "pill pill-ready";
-            quotaPill.innerHTML = '<span class="dot ' + (state.remainingEmailQuota < 15 ? "dot-amber" : "dot-green") + '"></span>Daily quota: ' + state.remainingEmailQuota + ' left';
+            quotaPill.className = state.remainingEmailQuota < 20 ? "pill pill-pending" : "pill pill-ready";
+            quotaPill.innerHTML = '<span class="dot ' + (state.remainingEmailQuota < 20 ? "dot-amber" : "dot-green") + '"></span>Daily quota: ' + state.remainingEmailQuota + ' left';
           } else {
             quotaPill.className = "pill pill-pending hidden";
           }
@@ -3589,6 +3601,8 @@
             AUTO_TIDWORTH_THU: true,
             LOCK_AFTER_CLUB_EMAIL: true,
             AUTO_DEFAULT_UNCONFIRMED: true,
+            CLUB_WATCHDOG_ENABLED: true,
+            BCC_COORDINATOR_ON_CLUB_EMAIL: true,
             SCHED_HOME_MON_DAY: "MONDAY", SCHED_HOME_MON_HOUR: "8",
             SCHED_OPP_ALERT_DAY: "MONDAY", SCHED_OPP_ALERT_HOUR: "20",
             SCHED_TUE_NUDGE_DAY: "TUESDAY", SCHED_TUE_NUDGE_HOUR: "12",
@@ -3773,6 +3787,8 @@
         }
       });
       document.getElementById("optLockAfter").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.LOCK_AFTER_CLUB_EMAIL = e.target.checked; });
+      document.getElementById("optClubWatchdog").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.CLUB_WATCHDOG_ENABLED = e.target.checked; });
+      document.getElementById("optBccCoordinator").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.BCC_COORDINATOR_ON_CLUB_EMAIL = e.target.checked; });
 
       document.getElementById("saveSettingsBtn").addEventListener("click", function () {
         if (!state.adminUnlocked || !state.adminSettings) { toast("Unlock Admin Settings first"); return; }

@@ -548,6 +548,22 @@
     details summary { list-style: none; cursor: pointer; font-size: 13px; font-weight: 700; color: #6f1a22; }
     details summary::-webkit-details-marker { display: none; }
 
+    /* Configurable schedule rows */
+    .sched-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      padding: 8px 0;
+      border-bottom: 1px solid #eae4e1;
+      flex-wrap: wrap;
+    }
+    .sched-row:last-child { border-bottom: none; padding-bottom: 0; }
+    .sched-row:first-child { padding-top: 0; }
+    .sched-label { flex: 1; min-width: 220px; align-items: flex-start; cursor: pointer; }
+    .sched-controls { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+    .input-compact { width: auto; padding: 6px 8px; font-size: 12.5px; border-radius: 9px; }
+
     /* Admin Test Lab */
     .test-row {
       display: flex;
@@ -772,6 +788,7 @@
                 <tbody id="clubEmailBody"></tbody>
               </table>
             </div>
+            <p id="clubDefaultNote" class="hidden fs-xs t-gold-dark" style="margin-top:10px;line-height:1.45;"></p>
           </div>
         </div>
       </div>
@@ -844,30 +861,88 @@
             <p id="senderAliasHint" class="fs-xs t-mute">Optional &mdash; enter a verified Gmail &ldquo;Send mail as&rdquo; alias (e.g. hockey@dave-hillier.co.uk) so all club emails send from that address instead of your personal email.</p>
           </div>
 
+          <div class="soft-box stack-xs">
+            <div class="row-between" style="gap:8px;margin-bottom:4px;flex-wrap:wrap;">
+              <span class="label t-claret" style="margin:0;">Automated Weekly Schedule (UK Time)</span>
+              <span class="fs-xs t-mute">Click <strong>Save Settings</strong> to update live triggers</span>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoHomeMon" type="checkbox">
+                <span><strong class="t-ink">Fixtures sync &amp; home captain requests</strong><br><span class="fs-xs t-mute">Emails home captains their 1-tap teas link (including SHC derbies)</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedHomeMonDay" class="input input-compact" aria-label="Home captain request day"></select>
+                <select id="schedHomeMonHour" class="input input-compact" aria-label="Home captain request time"></select>
+              </div>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoOppAlert" type="checkbox">
+                <span><strong class="t-ink">Uninvited opposition alert to me</strong><br><span class="fs-xs t-mute">Emails coordinator if any non-derby fixture still needs its opposition invite sent</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedOppAlertDay" class="input input-compact" aria-label="Uninvited opposition alert day"></select>
+                <select id="schedOppAlertHour" class="input input-compact" aria-label="Uninvited opposition alert time"></select>
+              </div>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoNudgeTue" type="checkbox">
+                <span><strong class="t-ink">Pre-deadline captain nudge</strong><br><span class="fs-xs t-mute">Gentle reminder before the 5pm Tuesday deadline for unconfirmed SHC captains</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedTueNudgeDay" class="input input-compact" aria-label="Pre-deadline nudge day"></select>
+                <select id="schedTueNudgeHour" class="input input-compact" aria-label="Pre-deadline nudge time"></select>
+              </div>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoNudge" type="checkbox">
+                <span><strong class="t-ink">Unconfirmed captain &amp; opposition reminders</strong><br><span class="fs-xs t-mute">Chases unconfirmed SHC captains &amp; sends 1 polite opposition reminder</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedWedNudgeDay" class="input input-compact" aria-label="Unconfirmed reminders day"></select>
+                <select id="schedWedNudgeHour" class="input input-compact" aria-label="Unconfirmed reminders time"></select>
+              </div>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoClub" type="checkbox">
+                <span><strong class="t-ink">Final club teas order email</strong><br><span class="fs-xs t-mute">Sends Skew Bridge &amp; Tidworth numbers + allergies to Club Recipient Email</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedClubEmailDay" class="input input-compact" aria-label="Final club teas order day"></select>
+                <select id="schedClubEmailHour" class="input input-compact" aria-label="Final club teas order time"></select>
+              </div>
+            </div>
+
+            <div class="sched-row">
+              <label class="row fs-sm sched-label">
+                <input id="optAutoTidworth" type="checkbox">
+                <span><strong class="t-ink">Tidworth Oval info email</strong><br><span class="fs-xs t-mute">Only sent when a home game is at Tidworth (keys, parking &amp; picnic teas)</span></span>
+              </label>
+              <div class="sched-controls">
+                <select id="schedTidworthDay" class="input input-compact" aria-label="Tidworth info email day"></select>
+                <select id="schedTidworthHour" class="input input-compact" aria-label="Tidworth info email time"></select>
+              </div>
+            </div>
+          </div>
+
           <div class="soft-box stack-sm">
+            <div class="label t-claret" style="margin:0;">Deadline &amp; Lock Rules</div>
             <label class="row fs-sm" style="cursor:pointer;">
-              <input id="optAutoHomeMon" type="checkbox">
-              <span><strong class="t-ink">Auto-email home team captains every Monday morning</strong> <span class="fs-xs t-mute">(sends each captain their 1-tap link to confirm home tea numbers &amp; dietary notes, including SHC derbies)</span></span>
-            </label>
-            <label class="row fs-sm" style="cursor:pointer;">
-              <input id="optAutoNudgeTue" type="checkbox">
-              <span><strong class="t-ink">Tuesday 12:00 captain nudge</strong> <span class="fs-xs t-mute">(gentle reminder before the 5pm Tuesday deadline for unconfirmed SHC captains)</span></span>
-            </label>
-            <label class="row fs-sm" style="cursor:pointer;">
-              <input id="optAutoClub" type="checkbox">
-              <span><strong class="t-ink">Auto-email club every Thursday at 18:00</strong></span>
+              <input id="optAutoDefaultUnconfirmed" type="checkbox">
+              <span><strong class="t-ink">Default unconfirmed sides at deadline</strong> <span class="fs-xs t-mute">(11 players + 1 veg per unconfirmed side &mdash; 11 + 11 + 2 umpires &amp; 2 veg if neither team replies)</span></span>
             </label>
             <label class="row fs-sm" style="cursor:pointer;">
               <input id="optLockAfter" type="checkbox">
-              <span><strong class="t-ink">Lock RSVP links automatically after Thursday’s club email</strong></span>
-            </label>
-            <label class="row fs-sm" style="cursor:pointer;">
-              <input id="optAutoNudge" type="checkbox">
-              <span><strong class="t-ink">Wednesday 17:00 auto-nudge</strong> <span class="fs-xs t-mute">(unconfirmed captains &amp; 1 polite opposition reminder)</span></span>
-            </label>
-            <label class="row fs-sm" style="cursor:pointer;">
-              <input id="optAutoTidworth" type="checkbox">
-              <span><strong class="t-ink">Thursday 09:00 Tidworth info email</strong> <span class="fs-xs t-mute">(only sent when a home game is at Tidworth)</span></span>
+              <span><strong class="t-ink">Lock RSVP links automatically after the club teas email sends</strong></span>
             </label>
           </div>
 
@@ -1666,6 +1741,8 @@
         contacts: [],
         settings: {
           CLUB_TEAS_EMAIL_SET: false,
+          AUTO_DEFAULT_UNCONFIRMED: true,
+          CLUB_EMAIL_SCHEDULE_LABEL: "Thu 07:00",
           SITE_URL: "https://teas.dave-hillier.co.uk",
           INVITE_EXTRA_INFO: "",
           INVITE_SKEW_BRIDGE_INFO: DEFAULT_SKEW_BRIDGE_INFO,
@@ -2464,13 +2541,60 @@
           ? (String(state.adminSettings.CLUB_TEAS_EMAIL || "").trim().indexOf("@") !== -1)
           : !!state.settings.CLUB_TEAS_EMAIL_SET;
         var adminEm = (state.adminUnlocked && state.adminSettings) ? String(state.adminSettings.CLUB_TEAS_EMAIL || "").trim() : "";
+        var clubSchedLabel = (state.adminUnlocked && state.adminSettings && state.adminSettings.SCHED_CLUB_EMAIL_DAY)
+          ? formatSchedShort(state.adminSettings.SCHED_CLUB_EMAIL_DAY, state.adminSettings.SCHED_CLUB_EMAIL_HOUR)
+          : (state.settings.CLUB_EMAIL_SCHEDULE_LABEL || "Thu 07:00");
         document.getElementById("footerAutoHint").innerHTML = state.adminUnlocked && adminEm
-          ? 'Auto-emailing <strong class="t-ink2">' + esc(adminEm) + '</strong> Thu 18:00'
-          : (clubConfigured ? 'Club teas email ready' : 'Club teas email: <span class="t-gold fw-600">to be confirmed</span>');
+          ? 'Auto-emailing <strong class="t-ink2">' + esc(adminEm) + '</strong> ' + esc(clubSchedLabel)
+          : (clubConfigured ? ('Club teas email ready (' + esc(clubSchedLabel) + ')') : 'Club teas email: <span class="t-gold fw-600">to be confirmed</span>');
+      }
+
+      var WEEKDAY_OPTS = [
+        ["MONDAY", "Mon"], ["TUESDAY", "Tue"], ["WEDNESDAY", "Wed"],
+        ["THURSDAY", "Thu"], ["FRIDAY", "Fri"], ["SATURDAY", "Sat"], ["SUNDAY", "Sun"]
+      ];
+      var WEEKDAY_SHORT_MAP = { MONDAY: "Mon", TUESDAY: "Tue", WEDNESDAY: "Wed", THURSDAY: "Thu", FRIDAY: "Fri", SATURDAY: "Sat", SUNDAY: "Sun" };
+      var SCHED_ROWS = [
+        { key: "home_mon", chk: "optAutoHomeMon", toggleKey: "AUTO_EMAIL_HOME_CAPTAINS_MON", dayId: "schedHomeMonDay", dayKey: "SCHED_HOME_MON_DAY", hourId: "schedHomeMonHour", hourKey: "SCHED_HOME_MON_HOUR", defDay: "MONDAY", defHour: "8" },
+        { key: "opp_alert", chk: "optAutoOppAlert", toggleKey: "AUTO_ALERT_UNINVITED_OPP", dayId: "schedOppAlertDay", dayKey: "SCHED_OPP_ALERT_DAY", hourId: "schedOppAlertHour", hourKey: "SCHED_OPP_ALERT_HOUR", defDay: "MONDAY", defHour: "20" },
+        { key: "tue_nudge", chk: "optAutoNudgeTue", toggleKey: "AUTO_NUDGE_TUE", dayId: "schedTueNudgeDay", dayKey: "SCHED_TUE_NUDGE_DAY", hourId: "schedTueNudgeHour", hourKey: "SCHED_TUE_NUDGE_HOUR", defDay: "TUESDAY", defHour: "12" },
+        { key: "wed_nudge", chk: "optAutoNudge", toggleKey: "AUTO_NUDGE_WED", dayId: "schedWedNudgeDay", dayKey: "SCHED_WED_NUDGE_DAY", hourId: "schedWedNudgeHour", hourKey: "SCHED_WED_NUDGE_HOUR", defDay: "WEDNESDAY", defHour: "12" },
+        { key: "club_email", chk: "optAutoClub", toggleKey: "AUTO_SEND_CLUB_THU", dayId: "schedClubEmailDay", dayKey: "SCHED_CLUB_EMAIL_DAY", hourId: "schedClubEmailHour", hourKey: "SCHED_CLUB_EMAIL_HOUR", defDay: "THURSDAY", defHour: "7" },
+        { key: "tidworth", chk: "optAutoTidworth", toggleKey: "AUTO_TIDWORTH_THU", dayId: "schedTidworthDay", dayKey: "SCHED_TIDWORTH_DAY", hourId: "schedTidworthHour", hourKey: "SCHED_TIDWORTH_HOUR", defDay: "THURSDAY", defHour: "9" }
+      ];
+
+      function formatSchedShort(dayName, hourVal) {
+        var d = WEEKDAY_SHORT_MAP[String(dayName || "").toUpperCase()] || "Thu";
+        var h = Math.max(0, Math.min(23, Number(hourVal) || 0));
+        return d + " " + (h < 10 ? "0" : "") + h + ":00";
+      }
+
+      function useDeadlineDefaultsEnabled() {
+        if (state.adminUnlocked && state.adminSettings && state.adminSettings.AUTO_DEFAULT_UNCONFIRMED !== undefined) {
+          return !!state.adminSettings.AUTO_DEFAULT_UNCONFIRMED;
+        }
+        return state.settings.AUTO_DEFAULT_UNCONFIRMED !== false;
+      }
+
+      function applyDeadlineDefaults(fx, enabled) {
+        var out = Object.assign({}, fx, { _homeDefaulted: false, _awayDefaulted: false });
+        if (!enabled || out.teasMode === "no") return out;
+        if (!out.homeConfirmed) {
+          out.homePlayers = 11;
+          out.homeVeg = Math.max(Number(out.homeVeg) || 0, 1);
+          out._homeDefaulted = true;
+        }
+        if (!out.awayConfirmed) {
+          out.awayPlayers = 11;
+          out.awayVeg = Math.max(Number(out.awayVeg) || 0, 1);
+          out._awayDefaulted = true;
+        }
+        return out;
       }
 
       function renderClubEmail() {
-        var fxs = dayFixtures();
+        var useDef = useDeadlineDefaultsEnabled();
+        var fxs = dayFixtures().map(function (fx) { return applyDeadlineDefaults(fx, useDef); });
         var adminEm = (state.adminUnlocked && state.adminSettings) ? String(state.adminSettings.CLUB_TEAS_EMAIL || "").trim() : "";
         var clubConfigured = state.adminUnlocked && state.adminSettings
           ? (adminEm.indexOf("@") !== -1)
@@ -2499,10 +2623,12 @@
         var club = { title: "Skew Bridge Clubhouse Teas", sub: "Main clubhouse bar", total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
         var picnic = { title: "Tidworth Picnic Packs", sub: "Clarendon Social Club (SP9 7QA)", total: 0, veg: 0, vegan: 0, gf: 0, df: 0, games: 0 };
         var allergies = [];
+        var hasDefaults = false;
 
         fxs.forEach(function (fx) {
           var b = fx.venue === "tidworth" ? picnic : club;
           var d = combinedDiet(fx);
+          if (fx._homeDefaulted || fx._awayDefaulted) hasDefaults = true;
           b.games++; b.total += homeTotal(fx) + awayTotal(fx);
           b.veg += d.veg; b.vegan += d.vegan; b.gf += d.gf; b.df += d.df;
           if (d.notes) allergies.push('<div><strong class="t-ink">' + esc(fx.time + " " + fx.homeTeam) + ':</strong> ' + esc(d.notes) + '</div>');
@@ -2533,11 +2659,22 @@
             '<td class="fw-700">' + esc(fx.time) + '</td>' +
             '<td class="fw-600">' + esc(fx.homeTeam + " v " + fx.awayTeam) + '</td>' +
             '<td class="fs-xs fw-700 ' + typeCls + '">' + (fx.teasMode === "picnic" ? "PICNIC" : fx.teasMode.toUpperCase()) + '</td>' +
-            '<td>' + h + (uCount ? ' <span class="fs-xs t-mute">(+' + uCount + 'u)</span>' : '') + '</td>' +
-            '<td>' + a + '</td>' +
+            '<td>' + h + (fx._homeDefaulted ? '*' : '') + (uCount ? ' <span class="fs-xs t-mute">(+' + uCount + 'u)</span>' : '') + '</td>' +
+            '<td>' + a + (fx._awayDefaulted ? '*' : '') + '</td>' +
             '<td><strong>' + tot + '</strong> <span class="fs-xs t-mute">(' + esc(dietShort(combinedDiet(fx))) + ')</span></td>' +
           '</tr>';
         }).join("");
+
+        var defNote = document.getElementById("clubDefaultNote");
+        if (defNote) {
+          if (hasDefaults) {
+            defNote.textContent = "* Unconfirmed by deadline — previewing default of 11 players + 1 veg per unconfirmed side (11 + 11 + 2 umpires & 2 veg if neither side replies).";
+            defNote.classList.remove("hidden");
+          } else {
+            defNote.textContent = "";
+            defNote.classList.add("hidden");
+          }
+        }
       }
 
       function loadCapSimDraft() {
@@ -2791,12 +2928,16 @@
           }
         }
 
-        document.getElementById("optAutoHomeMon").checked = !!s.AUTO_EMAIL_HOME_CAPTAINS_MON;
-        document.getElementById("optAutoNudgeTue").checked = !!s.AUTO_NUDGE_TUE;
-        document.getElementById("optAutoClub").checked = !!s.AUTO_SEND_CLUB_THU;
-        document.getElementById("optLockAfter").checked = !!s.LOCK_AFTER_CLUB_EMAIL;
-        document.getElementById("optAutoNudge").checked = !!s.AUTO_NUDGE_WED;
-        document.getElementById("optAutoTidworth").checked = !!s.AUTO_TIDWORTH_THU;
+        SCHED_ROWS.forEach(function (r) {
+          var cEl = document.getElementById(r.chk);
+          if (cEl) cEl.checked = s[r.toggleKey] !== false;
+          var dEl = document.getElementById(r.dayId);
+          if (dEl) dEl.value = String(s[r.dayKey] || r.defDay).toUpperCase();
+          var hEl = document.getElementById(r.hourId);
+          if (hEl) hEl.value = String(s[r.hourKey] !== undefined ? s[r.hourKey] : r.defHour);
+        });
+        document.getElementById("optAutoDefaultUnconfirmed").checked = s.AUTO_DEFAULT_UNCONFIRMED !== false;
+        document.getElementById("optLockAfter").checked = s.LOCK_AFTER_CLUB_EMAIL !== false;
 
         var fieldMap = [
           ["inviteSignOffInput", "INVITE_SIGN_OFF", DEFAULT_SIGN_OFF],
@@ -2821,17 +2962,27 @@
 
       /* ---------- Admin Test Lab ---------- */
       var TEST_EMAIL_ITEMS = [
-        { key: "home_mon", group: "SHC Captain Emails", title: "Monday Home Captain Request", schedule: "Mon 08:00", desc: "1-tap link to confirm home numbers & dietary notes, Tuesday 5pm deadline, and permanent team hub tip." },
-        { key: "derby_mon", group: "SHC Captain Emails", title: "Monday SHC Derby Away Request", schedule: "Mon 08:00", desc: "Sent to the away SHC captain in club derbies (no external opposition invite wording)." },
-        { key: "tue_nudge", group: "SHC Captain Emails", title: "Tuesday Pre-Deadline Nudge", schedule: "Tue 12:00", desc: "Gentle reminder before the 5pm Tuesday cut-off for unconfirmed SHC captains." },
-        { key: "wed_home_nudge", group: "SHC Captain Emails", title: "Wednesday Unconfirmed Captain Reminder", schedule: "Wed 17:00", desc: "Follow-up reminder if an SHC captain still has not confirmed by Wednesday evening." },
+        { key: "home_mon", group: "SHC Captain Emails", title: "Home Captain Request", schedKey: "home_mon", fallbackSched: "Mon 08:00", desc: "1-tap link to confirm home numbers & dietary notes, Tuesday 5pm deadline, and permanent team hub tip." },
+        { key: "derby_mon", group: "SHC Captain Emails", title: "SHC Derby Away Request", schedKey: "home_mon", fallbackSched: "Mon 08:00", desc: "Sent to the away SHC captain in club derbies (no external opposition invite wording)." },
+        { key: "tue_nudge", group: "SHC Captain Emails", title: "Pre-Deadline Captain Nudge", schedKey: "tue_nudge", fallbackSched: "Tue 12:00", desc: "Gentle reminder before the 5pm Tuesday cut-off for unconfirmed SHC captains." },
+        { key: "wed_home_nudge", group: "SHC Captain Emails", title: "Unconfirmed Captain Reminder", schedKey: "wed_nudge", fallbackSched: "Wed 12:00", desc: "Follow-up reminder if an SHC captain still has not confirmed." },
         { key: "away_rsvp_notice", group: "SHC Captain Emails", title: "Instant Opposition RSVP Notice", schedule: "On RSVP", desc: "Confirms visiting team count & dietary notes immediately to the home SHC captain." },
-        { key: "thu_tidworth", group: "SHC Captain Emails", title: "Tidworth Oval Home Briefing", schedule: "Thu 09:00", desc: "Keys, parking, Clarendon Social Club picnic teas & lock-up guide (Tidworth home games only)." },
+        { key: "thu_tidworth", group: "SHC Captain Emails", title: "Tidworth Oval Home Briefing", schedKey: "tidworth", fallbackSched: "Thu 09:00", desc: "Keys, parking, Clarendon Social Club picnic teas & lock-up guide (Tidworth home games only)." },
         { key: "opp_invite", group: "Opposition, Coordinator & Club Emails", title: "Opposition Match & Teas Invite", schedule: "Manual", desc: "Full Salisbury HC confirmation email with venue, umpires, kit, captain CC & 10-sec RSVP link." },
-        { key: "opp_reminder", group: "Opposition, Coordinator & Club Emails", title: "Wednesday Opposition Auto-Reminder", schedule: "Wed 17:00", desc: "One polite reminder to visiting captains who were invited and have not replied yet." },
-        { key: "wed_coord_summary", group: "Opposition, Coordinator & Club Emails", title: "Coordinator Pending Summary", schedule: "Wed 17:00", desc: "Plain-text digest listing fixtures still unconfirmed ahead of the matchday." },
-        { key: "thu_club_teas", group: "Opposition, Coordinator & Club Emails", title: "Thursday Club Teas Order", schedule: "Thu 18:00", desc: "Skew Bridge vs Tidworth picnic split, allergy highlights & full fixture breakdown table." }
+        { key: "mon_uninvited_opp", group: "Opposition, Coordinator & Club Emails", title: "Uninvited Opposition Chase Alert", schedKey: "opp_alert", fallbackSched: "Mon 20:00", desc: "Emails you if any non-derby fixture still has not had its opposition invite sent." },
+        { key: "opp_reminder", group: "Opposition, Coordinator & Club Emails", title: "Opposition Auto-Reminder", schedKey: "wed_nudge", fallbackSched: "Wed 12:00", desc: "One polite reminder to visiting captains who were invited and have not replied yet." },
+        { key: "wed_coord_summary", group: "Opposition, Coordinator & Club Emails", title: "Coordinator Pending Summary", schedKey: "wed_nudge", fallbackSched: "Wed 12:00", desc: "Plain-text digest listing fixtures still unconfirmed ahead of the matchday." },
+        { key: "thu_club_teas", group: "Opposition, Coordinator & Club Emails", title: "Final Club Teas Order", schedKey: "club_email", fallbackSched: "Thu 07:00", desc: "Skew Bridge vs Tidworth split, allergy highlights & 11+11+2u / 2 veg unconfirmed defaults." }
       ];
+
+      function getTestItemScheduleLabel(it) {
+        if (!it.schedKey) return it.schedule || "";
+        var row = SCHED_ROWS.find(function (r) { return r.key === it.schedKey; });
+        if (row && state.adminSettings) {
+          return formatSchedShort(state.adminSettings[row.dayKey] || row.defDay, state.adminSettings[row.hourKey] !== undefined ? state.adminSettings[row.hourKey] : row.defHour);
+        }
+        return it.fallbackSched || "";
+      }
 
       function getTestFixture() {
         if (!state.fixtures.length) return null;
@@ -2958,7 +3109,7 @@
                   '<div style="flex:1;min-width:210px;">' +
                     '<div class="row" style="gap:6px;flex-wrap:wrap;">' +
                       '<span class="fs-sm fw-700 t-ink">' + esc(it.title) + '</span>' +
-                      '<span class="pill pill-locked">' + esc(it.schedule) + '</span>' +
+                      '<span class="pill pill-locked" data-test-sched="' + esc(it.key) + '">' + esc(getTestItemScheduleLabel(it)) + '</span>' +
                     '</div>' +
                     '<div class="fs-xs t-mute" style="margin-top:2px;">' + esc(it.desc) + '</div>' +
                   '</div>' +
@@ -2970,6 +3121,11 @@
               }).join("") +
             '</div>';
           }).join("");
+        } else if (listEl) {
+          TEST_EMAIL_ITEMS.forEach(function (it) {
+            var badge = listEl.querySelector('[data-test-sched="' + it.key + '"]');
+            if (badge) badge.textContent = getTestItemScheduleLabel(it);
+          });
         }
 
         renderTestPreview();
@@ -3304,17 +3460,23 @@
 
       /* ---------- WhatsApp builders ---------- */
       function buildWhatsAppSheet() {
-        var fxs = dayFixtures();
+        var useDef = useDeadlineDefaultsEnabled();
+        var fxs = dayFixtures().map(function (fx) { return applyDeadlineDefaults(fx, useDef); });
         var clubTot = 0, picTot = 0;
+        var hasDef = false;
         var lines = ["🏑 *Salisbury HC — " + formatDayLabel(state.selectedDate) + "*", ""];
         fxs.forEach(function (fx) {
           var h = homeTotal(fx), a = awayTotal(fx), tot = h + a;
+          if (fx._homeDefaulted || fx._awayDefaulted) hasDef = true;
           if (fx.teasMode === "picnic") picTot += tot;
           else if (fx.teasMode === "yes") clubTot += tot;
           lines.push("*" + fx.time + "* " + fx.homeTeam + " v " + fx.awayTeam + (fx.venue === "tidworth" ? " (TIDWORTH PICNIC)" : ""));
-          lines.push("  " + tot + " teas (" + h + " Home + " + a + " Away) — " + dietShort(combinedDiet(fx)));
+          lines.push("  " + tot + " teas (" + h + (fx._homeDefaulted ? "*" : "") + " Home + " + a + (fx._awayDefaulted ? "*" : "") + " Away) — " + dietShort(combinedDiet(fx)));
         });
         lines.push("", "*Skew Bridge:* " + clubTot + (picTot ? " | *Tidworth Picnics:* " + picTot : ""));
+        if (hasDef) {
+          lines.push("", "_* Unconfirmed by deadline — defaulted to 11 players + 1 veg per unconfirmed side (11 + 11 + 2 umpires & 2 veg if neither side replies)._");
+        }
         return lines.join("\n");
       }
 
@@ -3420,11 +3582,19 @@
             COORDINATOR_EMAIL: "hockey@dave-hillier.co.uk",
             SENDER_EMAIL: "",
             AUTO_EMAIL_HOME_CAPTAINS_MON: true,
+            AUTO_ALERT_UNINVITED_OPP: true,
             AUTO_NUDGE_TUE: true,
             AUTO_SEND_CLUB_THU: true,
             AUTO_NUDGE_WED: true,
             AUTO_TIDWORTH_THU: true,
             LOCK_AFTER_CLUB_EMAIL: true,
+            AUTO_DEFAULT_UNCONFIRMED: true,
+            SCHED_HOME_MON_DAY: "MONDAY", SCHED_HOME_MON_HOUR: "8",
+            SCHED_OPP_ALERT_DAY: "MONDAY", SCHED_OPP_ALERT_HOUR: "20",
+            SCHED_TUE_NUDGE_DAY: "TUESDAY", SCHED_TUE_NUDGE_HOUR: "12",
+            SCHED_WED_NUDGE_DAY: "WEDNESDAY", SCHED_WED_NUDGE_HOUR: "12",
+            SCHED_CLUB_EMAIL_DAY: "THURSDAY", SCHED_CLUB_EMAIL_HOUR: "7",
+            SCHED_TIDWORTH_DAY: "THURSDAY", SCHED_TIDWORTH_HOUR: "9",
             INVITE_EXTRA_INFO: state.settings.INVITE_EXTRA_INFO || "",
             INVITE_SKEW_BRIDGE_INFO: state.settings.INVITE_SKEW_BRIDGE_INFO !== undefined ? state.settings.INVITE_SKEW_BRIDGE_INFO : DEFAULT_SKEW_BRIDGE_INFO,
             INVITE_TIDWORTH_INFO: state.settings.INVITE_TIDWORTH_INFO !== undefined ? state.settings.INVITE_TIDWORTH_INFO : DEFAULT_TIDWORTH_INFO,
@@ -3554,21 +3724,62 @@
           .catch(function () { toast("Network error"); });
       });
 
+      // Populate Day & Time selectors for Automated Weekly Schedule
+      (function initScheduleSelects() {
+        var dayHtml = WEEKDAY_OPTS.map(function (pair) {
+          return '<option value="' + pair[0] + '">' + pair[1] + '</option>';
+        }).join("");
+        var hourHtml = "";
+        for (var h = 0; h < 24; h++) {
+          var lbl = (h < 10 ? "0" : "") + h + ":00";
+          hourHtml += '<option value="' + h + '">' + lbl + '</option>';
+        }
+        SCHED_ROWS.forEach(function (r) {
+          var dEl = document.getElementById(r.dayId);
+          var hEl = document.getElementById(r.hourId);
+          if (dEl) dEl.innerHTML = dayHtml;
+          if (hEl) hEl.innerHTML = hourHtml;
+        });
+      })();
+
       // Admin settings controls
       document.getElementById("clubEmailInput").addEventListener("input", function (e) { if (state.adminSettings) { state.adminSettings.CLUB_TEAS_EMAIL = e.target.value; renderClubEmail(); renderSaturday(); } });
       document.getElementById("coordEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.COORDINATOR_EMAIL = e.target.value; });
       document.getElementById("senderEmailInput").addEventListener("input", function (e) { if (state.adminSettings) state.adminSettings.SENDER_EMAIL = e.target.value; });
-      document.getElementById("optAutoHomeMon").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_EMAIL_HOME_CAPTAINS_MON = e.target.checked; });
-      document.getElementById("optAutoNudgeTue").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_TUE = e.target.checked; });
-      document.getElementById("optAutoClub").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_SEND_CLUB_THU = e.target.checked; });
+      SCHED_ROWS.forEach(function (r) {
+        var cEl = document.getElementById(r.chk);
+        if (cEl) cEl.addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings[r.toggleKey] = e.target.checked; });
+        var dEl = document.getElementById(r.dayId);
+        if (dEl) dEl.addEventListener("change", function (e) {
+          if (state.adminSettings) {
+            state.adminSettings[r.dayKey] = e.target.value;
+            renderSaturday();
+            renderTestLab();
+          }
+        });
+        var hEl = document.getElementById(r.hourId);
+        if (hEl) hEl.addEventListener("change", function (e) {
+          if (state.adminSettings) {
+            state.adminSettings[r.hourKey] = e.target.value;
+            renderSaturday();
+            renderTestLab();
+          }
+        });
+      });
+      document.getElementById("optAutoDefaultUnconfirmed").addEventListener("change", function (e) {
+        if (state.adminSettings) {
+          state.adminSettings.AUTO_DEFAULT_UNCONFIRMED = e.target.checked;
+          renderClubEmail();
+        }
+      });
       document.getElementById("optLockAfter").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.LOCK_AFTER_CLUB_EMAIL = e.target.checked; });
-      document.getElementById("optAutoNudge").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_NUDGE_WED = e.target.checked; });
-      document.getElementById("optAutoTidworth").addEventListener("change", function (e) { if (state.adminSettings) state.adminSettings.AUTO_TIDWORTH_THU = e.target.checked; });
 
       document.getElementById("saveSettingsBtn").addEventListener("click", function () {
         if (!state.adminUnlocked || !state.adminSettings) { toast("Unlock Admin Settings first"); return; }
         if (state.demoMode) {
           state.settings.CLUB_TEAS_EMAIL_SET = String(state.adminSettings.CLUB_TEAS_EMAIL || "").indexOf("@") !== -1;
+          state.settings.AUTO_DEFAULT_UNCONFIRMED = !!state.adminSettings.AUTO_DEFAULT_UNCONFIRMED;
+          state.settings.CLUB_EMAIL_SCHEDULE_LABEL = formatSchedShort(state.adminSettings.SCHED_CLUB_EMAIL_DAY, state.adminSettings.SCHED_CLUB_EMAIL_HOUR);
           renderAll();
           toast("Settings saved locally (preview)");
           return;
@@ -3577,7 +3788,7 @@
           .then(function (res) {
             if (!res.ok) { toast(res.error || "Could not save settings"); return; }
             applyDashboard(res);
-            toast("Settings saved");
+            toast(res.message || "Settings saved");
           })
           .catch(function () { toast("Network error"); });
       });

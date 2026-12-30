@@ -1078,6 +1078,11 @@
             <textarea id="inviteExtraInput" rows="3" class="input" style="resize:vertical;" placeholder="Any additional matchday notes (leave blank to omit)..."></textarea>
           </div>
 
+          <div class="stack-xs">
+            <label for="invitePhotoNoticeInput" class="label">Photography and Video Notice</label>
+            <textarea id="invitePhotoNoticeInput" rows="4" class="input" style="resize:vertical;" placeholder="Photography and video policy notice included at the bottom of opposition emails (leave blank to omit)..."></textarea>
+          </div>
+
           <div class="soft-box stack-xs">
             <div class="row-between">
               <span class="label" style="margin:0;">Live Email Preview</span>
@@ -1682,6 +1687,7 @@
       var DEFAULT_UMPIRES_SC = "South Central neutral umpires are appointed for this fixture. Names will be confirmed on GMS ahead of the fixture.";
       var DEFAULT_KIT_INFO = "Salisbury will be playing in their home kit which comprises of maroon/dark red tops, black shorts and black socks.";
       var DEFAULT_SIGN_OFF = "Salisbury Hockey Club";
+      var DEFAULT_PHOTO_NOTICE = "Please be aware that Salisbury Hockey Club may take photographs and videos during matches and club activities for use on social media and to help promote SHC and hockey more generally. We may also have matches filmed for training purposes and to support GCSE/A level studies.\nWe want everyone to feel comfortable and enjoy their hockey. If anyone in your team would prefer not to be included in photographs or videos, please ensure they email comms@salisburyhockeyclub.co.uk in advance and inform the Salisbury team captain on the day.";
 
       function formatMultilinePreviewHtml(text) {
         var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
@@ -1694,6 +1700,20 @@
             return '<div><strong>' + esc(m[1]) + ':</strong> ' + esc(m[2]) + '</div>';
           }
           return '<div>' + esc(trimmed) + '</div>';
+        }).join("");
+      }
+
+      function formatNoticePreviewHtml(text) {
+        var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+        if (!raw) return "";
+        var lines = raw.split("\n").map(function (line) { return line.trim(); }).filter(Boolean);
+        return lines.map(function (line, idx) {
+          var safe = esc(line).replace(
+            /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
+            '<a href="mailto:$1" style="color:#6f1a22;">$1</a>'
+          );
+          var mb = idx === lines.length - 1 ? "0" : "4px";
+          return '<div style="margin-bottom:' + mb + ';">' + safe + '</div>';
         }).join("");
       }
 
@@ -1771,6 +1791,7 @@
           : (s.INVITE_UMPIRES_SHC !== undefined ? s.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC)).trim();
         var kitRaw = String(s.INVITE_KIT_INFO !== undefined ? s.INVITE_KIT_INFO : DEFAULT_KIT_INFO).trim();
         var extraRaw = String(s.INVITE_EXTRA_INFO || "").trim();
+        var photoRaw = String(s.INVITE_PHOTO_NOTICE !== undefined ? s.INVITE_PHOTO_NOTICE : DEFAULT_PHOTO_NOTICE).trim();
         var signOff = String(s.INVITE_SIGN_OFF !== undefined ? s.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF).trim() || DEFAULT_SIGN_OFF;
         var teasLine = opts.teasMode === "no"
           ? "<strong>Teas:</strong> please note there are no post-match teas arranged for this fixture."
@@ -1795,7 +1816,8 @@
           (extraRaw ? '<div class="soft-box" style="background:#faf8f6;padding:8px 10px;"><div class="label t-claret" style="font-size:10px;margin-bottom:2px;">Extra Matchday Information</div>' + formatMultilinePreviewHtml(extraRaw) + '</div>' : '') +
           '<div style="padding:2px 0;"><span class="pill" style="background:#6f1a22;color:#ffffff;">Confirm Your Teas (10 secs) &rarr;</span></div>' +
           '<div>Otherwise, we look forward to welcoming you on ' + esc(weekday) + '.</div>' +
-          '<div>Regards<br><strong>' + esc(signOff) + '</strong></div>'
+          '<div>Regards<br><strong>' + esc(signOff) + '</strong></div>' +
+          (photoRaw ? '<div class="soft-box" style="background:#faf8f6;padding:8px 10px;margin-top:4px;font-size:11.5px;line-height:1.5;"><div class="label t-claret" style="font-size:10px;margin-bottom:4px;">Photography and Video Notice</div>' + formatNoticePreviewHtml(photoRaw) + '</div>' : '')
         );
       }
 
@@ -1832,7 +1854,8 @@
           INVITE_UMPIRES_SHC: DEFAULT_UMPIRES_SHC,
           INVITE_UMPIRES_SC: DEFAULT_UMPIRES_SC,
           INVITE_KIT_INFO: DEFAULT_KIT_INFO,
-          INVITE_SIGN_OFF: DEFAULT_SIGN_OFF
+          INVITE_SIGN_OFF: DEFAULT_SIGN_OFF,
+          INVITE_PHOTO_NOTICE: DEFAULT_PHOTO_NOTICE
         },
         selectedDate: "",
         activeTab: "saturday",
@@ -3031,7 +3054,8 @@
           ["inviteTidworthInput", "INVITE_TIDWORTH_INFO", DEFAULT_TIDWORTH_INFO],
           ["inviteUmpShcInput", "INVITE_UMPIRES_SHC", DEFAULT_UMPIRES_SHC],
           ["inviteUmpScInput", "INVITE_UMPIRES_SC", DEFAULT_UMPIRES_SC],
-          ["inviteExtraInput", "INVITE_EXTRA_INFO", ""]
+          ["inviteExtraInput", "INVITE_EXTRA_INFO", ""],
+          ["invitePhotoNoticeInput", "INVITE_PHOTO_NOTICE", DEFAULT_PHOTO_NOTICE]
         ];
         fieldMap.forEach(function (pair) {
           var el = document.getElementById(pair[0]);
@@ -3796,7 +3820,8 @@
             INVITE_UMPIRES_SHC: state.settings.INVITE_UMPIRES_SHC !== undefined ? state.settings.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC,
             INVITE_UMPIRES_SC: state.settings.INVITE_UMPIRES_SC !== undefined ? state.settings.INVITE_UMPIRES_SC : DEFAULT_UMPIRES_SC,
             INVITE_KIT_INFO: state.settings.INVITE_KIT_INFO !== undefined ? state.settings.INVITE_KIT_INFO : DEFAULT_KIT_INFO,
-            INVITE_SIGN_OFF: state.settings.INVITE_SIGN_OFF !== undefined ? state.settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF
+            INVITE_SIGN_OFF: state.settings.INVITE_SIGN_OFF !== undefined ? state.settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF,
+            INVITE_PHOTO_NOTICE: state.settings.INVITE_PHOTO_NOTICE !== undefined ? state.settings.INVITE_PHOTO_NOTICE : DEFAULT_PHOTO_NOTICE
           };
           renderAll();
           toast("Admin unlocked (preview)");
@@ -4035,7 +4060,8 @@
         ["inviteTidworthInput", "INVITE_TIDWORTH_INFO"],
         ["inviteUmpShcInput", "INVITE_UMPIRES_SHC"],
         ["inviteUmpScInput", "INVITE_UMPIRES_SC"],
-        ["inviteExtraInput", "INVITE_EXTRA_INFO"]
+        ["inviteExtraInput", "INVITE_EXTRA_INFO"],
+        ["invitePhotoNoticeInput", "INVITE_PHOTO_NOTICE"]
       ].forEach(function (pair) {
         var el = document.getElementById(pair[0]);
         if (el) {
@@ -4063,12 +4089,14 @@
         state.adminSettings.INVITE_UMPIRES_SC = DEFAULT_UMPIRES_SC;
         state.adminSettings.INVITE_KIT_INFO = DEFAULT_KIT_INFO;
         state.adminSettings.INVITE_SIGN_OFF = DEFAULT_SIGN_OFF;
+        state.adminSettings.INVITE_PHOTO_NOTICE = DEFAULT_PHOTO_NOTICE;
         document.getElementById("inviteSkewInput").value = DEFAULT_SKEW_BRIDGE_INFO;
         document.getElementById("inviteTidworthInput").value = DEFAULT_TIDWORTH_INFO;
         document.getElementById("inviteUmpShcInput").value = DEFAULT_UMPIRES_SHC;
         document.getElementById("inviteUmpScInput").value = DEFAULT_UMPIRES_SC;
         document.getElementById("inviteKitInput").value = DEFAULT_KIT_INFO;
         document.getElementById("inviteSignOffInput").value = DEFAULT_SIGN_OFF;
+        document.getElementById("invitePhotoNoticeInput").value = DEFAULT_PHOTO_NOTICE;
         renderAdminInvitePreview();
         toast("Template defaults restored — tap Save Invite Template to apply");
       });
@@ -4081,7 +4109,8 @@
           INVITE_UMPIRES_SHC: state.adminSettings.INVITE_UMPIRES_SHC,
           INVITE_UMPIRES_SC: state.adminSettings.INVITE_UMPIRES_SC,
           INVITE_KIT_INFO: state.adminSettings.INVITE_KIT_INFO,
-          INVITE_SIGN_OFF: state.adminSettings.INVITE_SIGN_OFF
+          INVITE_SIGN_OFF: state.adminSettings.INVITE_SIGN_OFF,
+          INVITE_PHOTO_NOTICE: state.adminSettings.INVITE_PHOTO_NOTICE
         };
         if (state.demoMode) {
           Object.assign(state.settings, invPayload);

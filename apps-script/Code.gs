@@ -43,6 +43,7 @@ var DEFAULT_UMPIRES_SHC = "we will provide two umpires unless you tell us otherw
 var DEFAULT_UMPIRES_SC = "South Central neutral umpires are appointed for this fixture. Names will be confirmed on GMS ahead of the fixture.";
 var DEFAULT_KIT_INFO = "Salisbury will be playing in their home kit which comprises of maroon/dark red tops, black shorts and black socks.";
 var DEFAULT_SIGN_OFF = "Salisbury Hockey Club";
+var DEFAULT_PHOTO_NOTICE = "Please be aware that Salisbury Hockey Club may take photographs and videos during matches and club activities for use on social media and to help promote SHC and hockey more generally. We may also have matches filmed for training purposes and to support GCSE/A level studies.\nWe want everyone to feel comfortable and enjoy their hockey. If anyone in your team would prefer not to be included in photographs or videos, please ensure they email comms@salisburyhockeyclub.co.uk in advance and inform the Salisbury team captain on the day.";
 
 var WEEKDAY_NAMES = ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY", "SUNDAY"];
 var WEEKDAY_SHORT = {
@@ -98,7 +99,8 @@ var DEFAULT_SETTINGS = [
   ["INVITE_UMPIRES_SHC", DEFAULT_UMPIRES_SHC],
   ["INVITE_UMPIRES_SC", DEFAULT_UMPIRES_SC],
   ["INVITE_KIT_INFO", DEFAULT_KIT_INFO],
-  ["INVITE_SIGN_OFF", DEFAULT_SIGN_OFF]
+  ["INVITE_SIGN_OFF", DEFAULT_SIGN_OFF],
+  ["INVITE_PHOTO_NOTICE", DEFAULT_PHOTO_NOTICE]
 ];
 
 var SC_NEUTRAL_TEAMS = {
@@ -352,6 +354,20 @@ function formatMultilineHtml_(text) {
       return '<div><strong>' + escapeHtml_(m[1]) + ':</strong> ' + escapeHtml_(m[2]) + '</div>';
     }
     return '<div>' + escapeHtml_(trimmed) + '</div>';
+  }).join("");
+}
+
+function formatNoticeParagraphsHtml_(text) {
+  var raw = String(text == null ? "" : text).replace(/\r\n/g, "\n").replace(/\r/g, "\n").trim();
+  if (!raw) return "";
+  var lines = raw.split("\n").map(function (line) { return line.trim(); }).filter(Boolean);
+  return lines.map(function (line, idx) {
+    var safe = escapeHtml_(line).replace(
+      /([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g,
+      '<a href="mailto:$1" style="color:#6f1a22;">$1</a>'
+    );
+    var margin = idx === lines.length - 1 ? "0" : "0 0 6px";
+    return '<p style="margin:' + margin + ';">' + safe + '</p>';
   }).join("");
 }
 
@@ -1230,7 +1246,8 @@ function inviteSettingsView_(settings) {
     INVITE_UMPIRES_SHC: settings.INVITE_UMPIRES_SHC !== undefined ? settings.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC,
     INVITE_UMPIRES_SC: settings.INVITE_UMPIRES_SC !== undefined ? settings.INVITE_UMPIRES_SC : DEFAULT_UMPIRES_SC,
     INVITE_KIT_INFO: settings.INVITE_KIT_INFO !== undefined ? settings.INVITE_KIT_INFO : DEFAULT_KIT_INFO,
-    INVITE_SIGN_OFF: settings.INVITE_SIGN_OFF !== undefined ? settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF
+    INVITE_SIGN_OFF: settings.INVITE_SIGN_OFF !== undefined ? settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF,
+    INVITE_PHOTO_NOTICE: settings.INVITE_PHOTO_NOTICE !== undefined ? settings.INVITE_PHOTO_NOTICE : DEFAULT_PHOTO_NOTICE
   };
 }
 
@@ -2031,6 +2048,9 @@ function handleSaveSettings_(s) {
   }
   if (s.INVITE_SIGN_OFF !== undefined) {
     updates.INVITE_SIGN_OFF = cleanStr_(s.INVITE_SIGN_OFF, 100);
+  }
+  if (s.INVITE_PHOTO_NOTICE !== undefined) {
+    updates.INVITE_PHOTO_NOTICE = cleanMultiline_(s.INVITE_PHOTO_NOTICE, 1500);
   }
   saveSettingsMap_(updates);
   var triggersSynced = false;
@@ -3244,6 +3264,7 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
     : (settings.INVITE_UMPIRES_SHC !== undefined ? settings.INVITE_UMPIRES_SHC : DEFAULT_UMPIRES_SHC)).trim();
   var kitRaw = String(settings.INVITE_KIT_INFO !== undefined ? settings.INVITE_KIT_INFO : DEFAULT_KIT_INFO).trim();
   var extraInfo = String(settings.INVITE_EXTRA_INFO || "").trim();
+  var photoNotice = String(settings.INVITE_PHOTO_NOTICE !== undefined ? settings.INVITE_PHOTO_NOTICE : DEFAULT_PHOTO_NOTICE).trim();
   var signOff = String(settings.INVITE_SIGN_OFF !== undefined ? settings.INVITE_SIGN_OFF : DEFAULT_SIGN_OFF).trim() || DEFAULT_SIGN_OFF;
 
   var toParsed = parseEmailList_(email, MAX_OPP_EMAILS);
@@ -3287,6 +3308,13 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
       '</div>'
     : '';
 
+  var photoHtml = photoNotice
+    ? '<div style="background:#faf8f6;border:1px solid #eae4e1;border-radius:12px;padding:12px 14px;margin:18px 0 0;font-size:12px;color:#4c4346;line-height:1.55;">' +
+        '<div style="font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.08em;color:#6f1a22;margin-bottom:6px;">Photography and Video Notice</div>' +
+        formatNoticeParagraphsHtml_(photoNotice) +
+      '</div>'
+    : '';
+
   var noteHtml = personalNote
     ? '<div style="border-left:3px solid #6f1a22;background:#faf8f6;padding:10px 14px;margin:12px 0;font-style:italic;color:#4c4346;">\u201C' + escapeHtml_(personalNote) + '\u201D</div>'
     : '';
@@ -3309,7 +3337,8 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
     '</div>' +
     '<p style="text-align:center;font-size:12px;color:#6e6265;margin:0 0 16px;">No login needed. You can re-open the same link anytime to update numbers.</p>' +
     '<p style="margin:0 0 12px;">Otherwise, we look forward to welcoming you on ' + escapeHtml_(matchWeekday) + '.</p>' +
-    '<p style="margin:0;">Regards<br><strong>' + escapeHtml_(signOff) + '</strong></p>';
+    '<p style="margin:0;">Regards<br><strong>' + escapeHtml_(signOff) + '</strong></p>' +
+    photoHtml;
 
   var detailLines = [
     "Fixture date: " + slashDate,
@@ -3328,6 +3357,7 @@ function buildBrandedOppositionEmail_(fx, email, rsvpUrl, personalNote, replyTo,
   plainParts.push("Confirm your teas (10 secs, no login): " + rsvpUrl);
   plainParts.push("Otherwise, we look forward to welcoming you on " + matchWeekday + ".");
   plainParts.push("Regards\n" + signOff);
+  if (photoNotice) plainParts.push("Photography and Video Notice\n" + photoNotice);
   var plain = plainParts.join("\n\n") + "\n";
 
   var opts = {
